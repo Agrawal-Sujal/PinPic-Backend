@@ -161,4 +161,50 @@ class SyncServiceTest {
                 "user-123".equals(photo.getUserId())
         ));
     }
+
+    @Test
+    void testPushMutations_GeneratesGlobalIdsAndReturnsMappings() {
+        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
+        when(clusterRepository.findById(anyString())).thenReturn(Optional.empty());
+        when(photoRepository.findById(anyString())).thenReturn(Optional.empty());
+
+        var clusterDto = ClusterSyncDto.builder()
+                .localId("7")
+                .globalClusterId(null)
+                .photoCount(1)
+                .build();
+
+        var photoDto = PhotoSyncDto.builder()
+                .localId("42")
+                .globalPhotoId(null)
+                .name("new-photo.jpg")
+                .build();
+
+        var request = SyncPushRequestDto.builder()
+                .deviceId("device-A")
+                .clusters(List.of(clusterDto))
+                .photos(List.of(photoDto))
+                .build();
+
+        var response = syncService.pushMutations(request, "test@example.com");
+
+        assertEquals("SUCCESS", response.getStatus());
+        assertNotNull(response.getClusterIdMappings());
+        assertEquals(1, response.getClusterIdMappings().size());
+        assertEquals("7", response.getClusterIdMappings().get(0).getLocalId());
+        assertNotNull(response.getClusterIdMappings().get(0).getGlobalId());
+        assertFalse(response.getClusterIdMappings().get(0).getGlobalId().isBlank());
+
+        assertNotNull(response.getPhotoIdMappings());
+        assertEquals(1, response.getPhotoIdMappings().size());
+        assertEquals("42", response.getPhotoIdMappings().get(0).getLocalId());
+        assertNotNull(response.getPhotoIdMappings().get(0).getGlobalId());
+        assertFalse(response.getPhotoIdMappings().get(0).getGlobalId().isBlank());
+
+        String generatedClusterId = response.getClusterIdMappings().get(0).getGlobalId();
+        String generatedPhotoId = response.getPhotoIdMappings().get(0).getGlobalId();
+
+        verify(clusterRepository).save(argThat(cluster -> generatedClusterId.equals(cluster.getClusterId())));
+        verify(photoRepository).save(argThat(photo -> generatedPhotoId.equals(photo.getPhotoId())));
+    }
 }

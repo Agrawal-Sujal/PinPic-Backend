@@ -12,6 +12,7 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 @Builder
 public class PhotoSyncDto {
+    private String localId;
     private String globalPhotoId;
     private String globalClusterId;
     private String name;
