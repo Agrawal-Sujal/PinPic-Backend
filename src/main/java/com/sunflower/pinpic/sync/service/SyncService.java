@@ -107,7 +107,7 @@ public class SyncService {
                         && dto.getLocalId() != null && !dto.getLocalId().isBlank()) {
                     clusterIdMappings.add(SyncIdMappingDto.builder()
                             .localId(dto.getLocalId())
-                            .globalId(String.valueOf(savedCluster.getClusterId()))
+                            .globalId(savedCluster.getClusterId())
                             .build());
                 }
             }
@@ -156,7 +156,7 @@ public class SyncService {
                         && dto.getLocalId() != null && !dto.getLocalId().isBlank()) {
                     photoIdMappings.add(SyncIdMappingDto.builder()
                             .localId(dto.getLocalId())
-                            .globalId(String.valueOf(savedPhoto.getPhotoId()))
+                            .globalId(savedPhoto.getPhotoId())
                             .build());
                 }
             }

@@ -202,12 +202,12 @@ class SyncServiceTest {
         assertNotNull(response.getClusterIdMappings());
         assertEquals(1, response.getClusterIdMappings().size());
         assertEquals("7", response.getClusterIdMappings().get(0).getLocalId());
-        assertEquals("101", response.getClusterIdMappings().get(0).getGlobalId());
+        assertEquals(101L, response.getClusterIdMappings().get(0).getGlobalId());
 
         assertNotNull(response.getPhotoIdMappings());
         assertEquals(1, response.getPhotoIdMappings().size());
         assertEquals("42", response.getPhotoIdMappings().get(0).getLocalId());
-        assertEquals("202", response.getPhotoIdMappings().get(0).getGlobalId());
+        assertEquals(202L, response.getPhotoIdMappings().get(0).getGlobalId());
 
         verify(clusterRepository).save(any());
         verify(photoRepository).save(any());
