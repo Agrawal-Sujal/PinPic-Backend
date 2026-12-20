@@ -12,19 +12,19 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface PhotoRepository extends JpaRepository<Photo, String> {
+public interface PhotoRepository extends JpaRepository<Photo, Long> {
     Optional<Photo> findByS3Key(String s3Key);
-    List<Photo> findByUserId(String userId);
-    List<Photo> findByClusterId(String clusterId);
+    List<Photo> findByUserId(Long userId);
+    List<Photo> findByClusterId(Long clusterId);
 
     @Query("SELECT p FROM Photo p WHERE p.userId = :userId AND (p.isDeleted = false OR p.isDeleted IS NULL) AND p.visibility IN :visibilities")
     List<Photo> findVisiblePhotosForUser(
-        @Param("userId") String userId,
+        @Param("userId") Long userId,
         @Param("visibilities") Collection<Visibility> visibilities
     );
 
     List<Photo> findByUserIdAndRevisionGreaterThanOrderByRevisionAsc(
-        String userId,
+        Long userId,
         Long revision,
         org.springframework.data.domain.Pageable pageable
     );

@@ -23,7 +23,6 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -43,8 +42,9 @@ public class SyncService {
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + userEmail));
 
         String deviceId = request.getDeviceId();
-        if (deviceId != null && !deviceId.isBlank()) {
-            deviceRepository.findById(deviceId).ifPresent(device -> {
+        Long parsedDeviceId = parseLongOrNull(deviceId);
+        if (parsedDeviceId != null) {
+            deviceRepository.findById(parsedDeviceId).ifPresent(device -> {
                 device.setLastSeenAt(Instant.now().toString());
                 deviceRepository.save(device);
             });
@@ -52,7 +52,7 @@ public class SyncService {
 
         try {
             entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))")
-                    .setParameter("lockKey", user.getId())
+                    .setParameter("lockKey", String.valueOf(user.getId()))
                     .getSingleResult();
         } catch (Exception ignored) {
             // Lock may fail if in unit tests or non-PostgreSQL DB
@@ -65,21 +65,18 @@ public class SyncService {
         // 1. Process Clusters
         if (request.getClusters() != null) {
             for (ClusterSyncDto dto : request.getClusters()) {
-                boolean generatedNewId = false;
-                String clusterId = dto.getGlobalClusterId();
-                if (clusterId == null || clusterId.isBlank()) {
-                    clusterId = UUID.randomUUID().toString();
-                    generatedNewId = true;
-                }
+                Long clusterId = dto.getGlobalClusterId();
+                boolean generatedNewId = (clusterId == null);
 
-                Cluster cluster = clusterRepository.findById(clusterId).orElse(null);
+                Cluster cluster = (clusterId != null)
+                        ? clusterRepository.findById(clusterId).orElse(null)
+                        : null;
                 if (cluster != null) {
                     if (!user.getId().equals(cluster.getUserId())) {
                         throw new IllegalArgumentException("Unauthorized to modify cluster " + clusterId);
                     }
                 } else {
                     cluster = Cluster.builder()
-                            .clusterId(clusterId)
                             .userId(user.getId())
                             .createdAt(now)
                             .build();
@@ -104,12 +101,13 @@ public class SyncService {
                         cluster.updateVisibility();
                     }
                 }
-                clusterRepository.save(cluster);
+                Cluster savedCluster = clusterRepository.save(cluster);
 
-                if (generatedNewId && dto.getLocalId() != null && !dto.getLocalId().isBlank()) {
+                if (generatedNewId && savedCluster != null && savedCluster.getClusterId() != null
+                        && dto.getLocalId() != null && !dto.getLocalId().isBlank()) {
                     clusterIdMappings.add(SyncIdMappingDto.builder()
                             .localId(dto.getLocalId())
-                            .globalId(clusterId)
+                            .globalId(String.valueOf(savedCluster.getClusterId()))
                             .build());
                 }
             }
@@ -118,21 +116,18 @@ public class SyncService {
         // 2. Process Photos
         if (request.getPhotos() != null) {
             for (PhotoSyncDto dto : request.getPhotos()) {
-                boolean generatedNewId = false;
-                String photoId = dto.getGlobalPhotoId();
-                if (photoId == null || photoId.isBlank()) {
-                    photoId = UUID.randomUUID().toString();
-                    generatedNewId = true;
-                }
+                Long photoId = dto.getGlobalPhotoId();
+                boolean generatedNewId = (photoId == null);
 
-                Photo photo = photoRepository.findById(photoId).orElse(null);
+                Photo photo = (photoId != null)
+                        ? photoRepository.findById(photoId).orElse(null)
+                        : null;
                 if (photo != null) {
                     if (!user.getId().equals(photo.getUserId())) {
                         throw new IllegalArgumentException("Unauthorized to modify photo " + photoId);
                     }
                 } else {
                     photo = Photo.builder()
-                            .photoId(photoId)
                             .userId(user.getId())
                             .uploadedAt(now)
                             .build();
@@ -155,12 +150,13 @@ public class SyncService {
                     if (dto.getSize() != null) photo.setSize(dto.getSize());
                     if (dto.getTakenAt() != null) photo.setTakenAt(parseDateTime(dto.getTakenAt()));
                 }
-                photoRepository.save(photo);
+                Photo savedPhoto = photoRepository.save(photo);
 
-                if (generatedNewId && dto.getLocalId() != null && !dto.getLocalId().isBlank()) {
+                if (generatedNewId && savedPhoto != null && savedPhoto.getPhotoId() != null
+                        && dto.getLocalId() != null && !dto.getLocalId().isBlank()) {
                     photoIdMappings.add(SyncIdMappingDto.builder()
                             .localId(dto.getLocalId())
-                            .globalId(photoId)
+                            .globalId(String.valueOf(savedPhoto.getPhotoId()))
                             .build());
                 }
             }
@@ -265,6 +261,17 @@ public class SyncService {
                 .hasMore(hasMore)
                 .resetRequired(false)
                 .build();
+    }
+
+    private Long parseLongOrNull(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     private LocalDateTime parseDateTime(String dateStr) {

@@ -34,7 +34,7 @@ public class ClusterController {
     }
 
     @DeleteMapping("/{clusterId}")
-    public ResponseEntity<Void> deleteCluster(@PathVariable String clusterId, Principal principal) {
+    public ResponseEntity<Void> deleteCluster(@PathVariable Long clusterId, Principal principal) {
         if (principal == null || principal.getName() == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }

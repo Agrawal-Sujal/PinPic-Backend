@@ -7,6 +7,6 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 
 @Repository
-public interface DeviceRepository extends JpaRepository<Device, String> {
-    List<Device> findByUserId(String userId);
+public interface DeviceRepository extends JpaRepository<Device, Long> {
+    List<Device> findByUserId(Long userId);
 }

@@ -28,7 +28,7 @@ public class PhotoService {
     @Autowired
     private S3Service s3Service;
 
-    public InitiateUploadResponseDto initiateUpload(InitiateUploadRequestDto request, String userId) {
+    public InitiateUploadResponseDto initiateUpload(InitiateUploadRequestDto request, Long userId) {
         String uniqueId = UUID.randomUUID().toString();
         // Create s3 key like: userId/uniqueId_filename
         String s3Key = userId + "/" + uniqueId + "_" + request.getName();
@@ -47,12 +47,17 @@ public class PhotoService {
         LocalDateTime now = LocalDateTime.now();
 
         // Extract userId and photo name from s3Key (format: userId/uniqueId_name)
-        String userId = null;
+        Long userId = null;
         String name = request.getName();
 
         if (s3Key != null && s3Key.contains("/")) {
             int slashIndex = s3Key.indexOf("/");
-            userId = s3Key.substring(0, slashIndex);
+            String userIdStr = s3Key.substring(0, slashIndex);
+            try {
+                userId = Long.parseLong(userIdStr);
+            } catch (NumberFormatException ignored) {
+                userId = null;
+            }
             if (name == null || name.isBlank()) {
                 String remaining = s3Key.substring(slashIndex + 1);
                 int underscoreIndex = remaining.indexOf("_");
@@ -100,7 +105,7 @@ public class PhotoService {
         return photoRepository.save(photo);
     }
 
-    public void deletePhoto(String photoId, String userEmail) {
+    public void deletePhoto(Long photoId, String userEmail) {
         User user = userRepository.findByEmail(userEmail)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + userEmail));
 
@@ -118,7 +123,7 @@ public class PhotoService {
         photoRepository.save(photo);
     }
 
-    public void deletePhotos(List<String> photoIds, String userEmail) {
+    public void deletePhotos(List<Long> photoIds, String userEmail) {
         if (photoIds == null || photoIds.isEmpty()) return;
 
         User user = userRepository.findByEmail(userEmail)

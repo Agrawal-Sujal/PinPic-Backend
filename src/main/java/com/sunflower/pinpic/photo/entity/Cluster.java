@@ -7,7 +7,6 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
-import java.util.UUID;
 
 @Entity
 @Table(name = "clusters")
@@ -18,15 +17,15 @@ import java.util.UUID;
 public class Cluster {
 
     @Id
-    @Builder.Default
-    private String clusterId = UUID.randomUUID().toString();
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long clusterId;
 
-    private String userId;
+    private Long userId;
 
     @Embedded
     private Location location;
 
-    private String thumbnailPhotoId;
+    private Long thumbnailPhotoId;
 
     @Builder.Default
     private Integer photoCount = 0;

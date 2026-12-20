@@ -10,7 +10,6 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
@@ -27,7 +26,7 @@ public class ClusterService {
         LocalDateTime now = LocalDateTime.now();
         Cluster cluster;
 
-        if (dto.getClusterId() != null && !dto.getClusterId().isBlank()) {
+        if (dto.getClusterId() != null) {
             cluster = clusterRepository.findById(dto.getClusterId()).orElse(null);
             if (cluster != null) {
                 if (!user.getId().equals(cluster.getUserId())) {
@@ -49,12 +48,7 @@ public class ClusterService {
             }
         }
 
-        String clusterId = (dto.getClusterId() != null && !dto.getClusterId().isBlank())
-                ? dto.getClusterId()
-                : UUID.randomUUID().toString();
-
         cluster = Cluster.builder()
-                .clusterId(clusterId)
                 .userId(user.getId())
                 .location(dto.getLocation())
                 .thumbnailPhotoId(dto.getThumbnailPhotoId())
@@ -84,7 +78,7 @@ public class ClusterService {
                 .collect(Collectors.toList());
     }
 
-    public void deleteCluster(String clusterId, String userEmail) {
+    public void deleteCluster(Long clusterId, String userEmail) {
         User user = userRepository.findByEmail(userEmail)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + userEmail));
 

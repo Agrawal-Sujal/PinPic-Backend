@@ -27,7 +27,7 @@ public class DeviceController {
     }
 
     @GetMapping("/{deviceId}")
-    public ResponseEntity<DeviceResponseDto> getDevice(@PathVariable String deviceId) {
+    public ResponseEntity<DeviceResponseDto> getDevice(@PathVariable Long deviceId) {
         return ResponseEntity.ok(deviceService.getDeviceById(deviceId));
     }
 }

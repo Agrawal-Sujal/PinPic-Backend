@@ -10,9 +10,9 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 @Builder
 public class DeviceResponseDto {
-    private String deviceId;
+    private Long deviceId;
     private String device;
-    private String userId;
+    private Long userId;
     private String lastAckCursor;
     private String lastSeenAt;
     private String createdAt;

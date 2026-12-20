@@ -47,7 +47,7 @@ public class PhotoController {
     }
 
     @DeleteMapping("/{photoId}")
-    public ResponseEntity<Void> deletePhoto(@PathVariable String photoId, Principal principal) {
+    public ResponseEntity<Void> deletePhoto(@PathVariable Long photoId, Principal principal) {
         if (principal == null || principal.getName() == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
@@ -65,7 +65,7 @@ public class PhotoController {
     }
 
     @GetMapping("/user/{userId}")
-    public ResponseEntity<java.util.List<com.sunflower.pinpic.photo.dto.UserPhotoResponseDto>> getUserPhotos(@PathVariable String userId, Principal principal) {
+    public ResponseEntity<java.util.List<com.sunflower.pinpic.photo.dto.UserPhotoResponseDto>> getUserPhotos(@PathVariable Long userId, Principal principal) {
         if (principal == null || principal.getName() == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
@@ -73,7 +73,7 @@ public class PhotoController {
     }
 
     @GetMapping("/user/{userId}/clusters")
-    public ResponseEntity<java.util.List<com.sunflower.pinpic.photo.dto.UserClusterResponseDto>> getUserClusters(@PathVariable String userId, Principal principal) {
+    public ResponseEntity<java.util.List<com.sunflower.pinpic.photo.dto.UserClusterResponseDto>> getUserClusters(@PathVariable Long userId, Principal principal) {
         if (principal == null || principal.getName() == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }

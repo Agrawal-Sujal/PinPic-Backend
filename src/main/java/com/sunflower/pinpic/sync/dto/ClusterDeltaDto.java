@@ -14,12 +14,12 @@ import lombok.NoArgsConstructor;
 @Builder
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class ClusterDeltaDto {
-    private String clusterId;
+    private Long clusterId;
     private Long revision;
     private Boolean isEcho;
     private Boolean isDeleted;
     private Location location;
-    private String thumbnailPhotoId;
+    private Long thumbnailPhotoId;
     private Integer photoCount;
     private Visibility visibility;
     private Integer publicPhotoCount;

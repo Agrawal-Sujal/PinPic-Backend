@@ -69,7 +69,7 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public void follow(String email, String followingId) {
+    public void follow(String email, Long followingId) {
         User followerUser = userRepository.findByEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
         
@@ -98,7 +98,7 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public void unfollow(String email, String followingId) {
+    public void unfollow(String email, Long followingId) {
         User followerUser = userRepository.findByEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
                 
@@ -122,9 +122,9 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public List<UserProfileResponseDto> getFollowers(String userId) {
+    public List<UserProfileResponseDto> getFollowers(Long userId) {
         List<Follower> followers = followerRepository.findAllByFollowingId(userId);
-        List<String> followerIds = followers.stream()
+        List<Long> followerIds = followers.stream()
                 .map(Follower::getFollowerId)
                 .collect(Collectors.toList());
                 
@@ -134,9 +134,9 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public List<UserProfileResponseDto> getFollowings(String userId) {
+    public List<UserProfileResponseDto> getFollowings(Long userId) {
         List<Follower> followings = followerRepository.findAllByFollowerId(userId);
-        List<String> followingIds = followings.stream()
+        List<Long> followingIds = followings.stream()
                 .map(Follower::getFollowingId)
                 .collect(Collectors.toList());
                 
@@ -151,7 +151,7 @@ public class UserServiceImpl implements UserService {
             return java.util.Collections.emptyList();
         }
         User currentUser = (email != null) ? userRepository.findByEmail(email).orElse(null) : null;
-        String currentUserId = (currentUser != null) ? currentUser.getId() : "";
+        Long currentUserId = (currentUser != null) ? currentUser.getId() : null;
 
         List<User> users = userRepository.searchUsers(query.trim(), currentUserId);
 
@@ -167,7 +167,7 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public UserProfileResponseDto getUserProfileById(String email, String userId) {
+    public UserProfileResponseDto getUserProfileById(String email, Long userId) {
         User targetUser = userRepository.findById(userId)
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
         UserProfileResponseDto dto = mapToDto(targetUser);
@@ -181,7 +181,7 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public List<UserPhotoResponseDto> getUserPhotos(String email, String userId) {
+    public List<UserPhotoResponseDto> getUserPhotos(String email, Long userId) {
         User currentUser = userRepository.findByEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
 
@@ -238,7 +238,7 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public List<UserClusterResponseDto> getUserClusters(String email, String userId) {
+    public List<UserClusterResponseDto> getUserClusters(String email, Long userId) {
         User currentUser = userRepository.findByEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
 
@@ -261,7 +261,7 @@ public class UserServiceImpl implements UserService {
 
         List<Cluster> clusters = clusterRepository.findVisibleClustersForUser(userId, allowedVisibilities);
         List<UserClusterResponseDto> result = new ArrayList<>();
-        Set<String> processedClusterIds = new HashSet<>();
+        Set<Long> processedClusterIds = new HashSet<>();
 
         for (Cluster cluster : clusters) {
             processedClusterIds.add(cluster.getClusterId());
@@ -319,7 +319,7 @@ public class UserServiceImpl implements UserService {
             }
 
             result.add(UserClusterResponseDto.builder()
-                    .clusterId(cluster.getClusterId())
+                    .clusterId(String.valueOf(cluster.getClusterId()))
                     .userId(cluster.getUserId())
                     .location(cluster.getLocation())
                     .thumbnailPhotoId(cluster.getThumbnailPhotoId())
@@ -334,7 +334,7 @@ public class UserServiceImpl implements UserService {
         List<Photo> allVisibleUserPhotos = photoRepository.findVisiblePhotosForUser(userId, allowedVisibilities);
         for (Photo p : allVisibleUserPhotos) {
             if (p.getLocation() != null && p.getLocation().getLatitude() != null && p.getLocation().getLongitude() != null) {
-                if (p.getClusterId() == null || p.getClusterId().isBlank() || !processedClusterIds.contains(p.getClusterId())) {
+                if (p.getClusterId() == null || !processedClusterIds.contains(p.getClusterId())) {
                     String downloadUrl = null;
                     if (p.getS3Key() != null && !p.getS3Key().isBlank()) {
                         try {
@@ -345,7 +345,7 @@ public class UserServiceImpl implements UserService {
                     UserPhotoResponseDto photoDto = UserPhotoResponseDto.builder()
                             .photoId(p.getPhotoId())
                             .userId(p.getUserId())
-                            .clusterId(p.getClusterId() != null ? p.getClusterId() : "photo_" + p.getPhotoId())
+                            .clusterId(p.getClusterId())
                             .location(p.getLocation())
                             .name(p.getName())
                             .downloadUrl(downloadUrl)

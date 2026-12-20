@@ -1,14 +1,14 @@
 package com.sunflower.pinpic.device.entity;
 
 import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-
-import java.util.UUID;
 
 @Entity
 @Table(name = "devices")
@@ -19,12 +19,12 @@ import java.util.UUID;
 public class Device {
 
     @Id
-    @Builder.Default
-    private String deviceId = UUID.randomUUID().toString();
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long deviceId;
 
     private String device;
 
-    private String userId;
+    private Long userId;
 
     private String lastAckCursor;
 

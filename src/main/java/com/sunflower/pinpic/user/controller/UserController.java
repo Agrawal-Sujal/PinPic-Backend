@@ -43,19 +43,19 @@ public class UserController {
     }
 
     @GetMapping("/{userId}/profile")
-    public ResponseEntity<UserProfileResponseDto> getUserProfileById(@PathVariable String userId, Principal principal) {
+    public ResponseEntity<UserProfileResponseDto> getUserProfileById(@PathVariable Long userId, Principal principal) {
         String email = principal != null ? principal.getName() : null;
         return ResponseEntity.ok(userService.getUserProfileById(email, userId));
     }
 
     @GetMapping("/{userId}")
-    public ResponseEntity<UserProfileResponseDto> getUserById(@PathVariable String userId, Principal principal) {
+    public ResponseEntity<UserProfileResponseDto> getUserById(@PathVariable Long userId, Principal principal) {
         String email = principal != null ? principal.getName() : null;
         return ResponseEntity.ok(userService.getUserProfileById(email, userId));
     }
 
     @GetMapping("/{userId}/photos")
-    public ResponseEntity<List<com.sunflower.pinpic.photo.dto.UserPhotoResponseDto>> getUserPhotos(@PathVariable String userId, Principal principal) {
+    public ResponseEntity<List<com.sunflower.pinpic.photo.dto.UserPhotoResponseDto>> getUserPhotos(@PathVariable Long userId, Principal principal) {
         if (principal == null || principal.getName() == null) {
             return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED).build();
         }
@@ -63,7 +63,7 @@ public class UserController {
     }
 
     @GetMapping("/{userId}/clusters")
-    public ResponseEntity<List<com.sunflower.pinpic.photo.dto.UserClusterResponseDto>> getUserClusters(@PathVariable String userId, Principal principal) {
+    public ResponseEntity<List<com.sunflower.pinpic.photo.dto.UserClusterResponseDto>> getUserClusters(@PathVariable Long userId, Principal principal) {
         if (principal == null || principal.getName() == null) {
             return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED).build();
         }
@@ -71,24 +71,24 @@ public class UserController {
     }
 
     @PostMapping("/follow/{followingId}")
-    public ResponseEntity<Void> follow(@PathVariable String followingId, Principal principal) {
+    public ResponseEntity<Void> follow(@PathVariable Long followingId, Principal principal) {
         userService.follow(principal.getName(), followingId);
         return ResponseEntity.ok().build();
     }
 
     @DeleteMapping("/follow/{followingId}")
-    public ResponseEntity<Void> unfollow(@PathVariable String followingId, Principal principal) {
+    public ResponseEntity<Void> unfollow(@PathVariable Long followingId, Principal principal) {
         userService.unfollow(principal.getName(), followingId);
         return ResponseEntity.ok().build();
     }
 
     @GetMapping("/{userId}/followers")
-    public ResponseEntity<List<UserProfileResponseDto>> getFollowers(@PathVariable String userId) {
+    public ResponseEntity<List<UserProfileResponseDto>> getFollowers(@PathVariable Long userId) {
         return ResponseEntity.ok(userService.getFollowers(userId));
     }
 
     @GetMapping("/{userId}/followings")
-    public ResponseEntity<List<UserProfileResponseDto>> getFollowings(@PathVariable String userId) {
+    public ResponseEntity<List<UserProfileResponseDto>> getFollowings(@PathVariable Long userId) {
         return ResponseEntity.ok(userService.getFollowings(userId));
     }
 }

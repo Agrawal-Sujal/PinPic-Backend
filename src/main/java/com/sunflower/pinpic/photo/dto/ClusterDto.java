@@ -14,10 +14,10 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 @Builder
 public class ClusterDto {
-    private String clusterId;
-    private String userId;
+    private Long clusterId;
+    private Long userId;
     private Location location;
-    private String thumbnailPhotoId;
+    private Long thumbnailPhotoId;
     private Integer photoCount;
     private Visibility visibility;
     private Integer publicPhotoCount;

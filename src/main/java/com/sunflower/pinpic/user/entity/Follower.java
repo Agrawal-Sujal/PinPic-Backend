@@ -1,14 +1,14 @@
 package com.sunflower.pinpic.user.entity;
 
 import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-
-import java.util.UUID;
 
 @Entity
 @Table(name = "followers")
@@ -19,10 +19,10 @@ import java.util.UUID;
 public class Follower {
     
     @Id
-    @Builder.Default
-    private String id = UUID.randomUUID().toString();
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
     
-    private String followerId;
+    private Long followerId;
     
-    private String followingId;
+    private Long followingId;
 }
