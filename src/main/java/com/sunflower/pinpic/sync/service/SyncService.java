@@ -59,13 +59,17 @@ public class SyncService {
         }
 
         LocalDateTime now = LocalDateTime.now();
+        List<SyncIdMappingDto> clusterIdMappings = new ArrayList<>();
+        List<SyncIdMappingDto> photoIdMappings = new ArrayList<>();
 
         // 1. Process Clusters
         if (request.getClusters() != null) {
             for (ClusterSyncDto dto : request.getClusters()) {
+                boolean generatedNewId = false;
                 String clusterId = dto.getGlobalClusterId();
                 if (clusterId == null || clusterId.isBlank()) {
                     clusterId = UUID.randomUUID().toString();
+                    generatedNewId = true;
                 }
 
                 Cluster cluster = clusterRepository.findById(clusterId).orElse(null);
@@ -101,15 +105,24 @@ public class SyncService {
                     }
                 }
                 clusterRepository.save(cluster);
+
+                if (generatedNewId && dto.getLocalId() != null && !dto.getLocalId().isBlank()) {
+                    clusterIdMappings.add(SyncIdMappingDto.builder()
+                            .localId(dto.getLocalId())
+                            .globalId(clusterId)
+                            .build());
+                }
             }
         }
 
         // 2. Process Photos
         if (request.getPhotos() != null) {
             for (PhotoSyncDto dto : request.getPhotos()) {
+                boolean generatedNewId = false;
                 String photoId = dto.getGlobalPhotoId();
                 if (photoId == null || photoId.isBlank()) {
                     photoId = UUID.randomUUID().toString();
+                    generatedNewId = true;
                 }
 
                 Photo photo = photoRepository.findById(photoId).orElse(null);
@@ -143,12 +156,21 @@ public class SyncService {
                     if (dto.getTakenAt() != null) photo.setTakenAt(parseDateTime(dto.getTakenAt()));
                 }
                 photoRepository.save(photo);
+
+                if (generatedNewId && dto.getLocalId() != null && !dto.getLocalId().isBlank()) {
+                    photoIdMappings.add(SyncIdMappingDto.builder()
+                            .localId(dto.getLocalId())
+                            .globalId(photoId)
+                            .build());
+                }
             }
         }
 
         return SyncPushResponseDto.builder()
                 .status("SUCCESS")
                 .message("Mutations pushed successfully")
+                .clusterIdMappings(clusterIdMappings)
+                .photoIdMappings(photoIdMappings)
                 .build();
     }
 

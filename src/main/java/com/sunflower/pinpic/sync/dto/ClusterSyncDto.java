@@ -12,6 +12,7 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 @Builder
 public class ClusterSyncDto {
+    private String localId;
     private String globalClusterId;
     private Location location;
     private String thumbnailPhotoGlobalId;
