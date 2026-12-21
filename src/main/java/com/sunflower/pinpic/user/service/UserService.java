@@ -11,15 +11,15 @@ public interface UserService {
     UserProfileResponseDto getProfile(String email);
     void updateProfile(String email, UpdateProfileRequestDto requestDto);
     
-    void follow(String email, String followingId);
-    void unfollow(String email, String followingId);
-    List<UserProfileResponseDto> getFollowers(String userId);
-    List<UserProfileResponseDto> getFollowings(String userId);
+    void follow(String email, Long followingId);
+    void unfollow(String email, Long followingId);
+    List<UserProfileResponseDto> getFollowers(Long userId);
+    List<UserProfileResponseDto> getFollowings(Long userId);
     List<UserProfileResponseDto> searchUsers(String email, String query);
-    UserProfileResponseDto getUserProfileById(String email, String userId);
-    List<com.sunflower.pinpic.photo.dto.UserPhotoResponseDto> getUserPhotos(String email, String userId);
+    UserProfileResponseDto getUserProfileById(String email, Long userId);
+    List<com.sunflower.pinpic.photo.dto.UserPhotoResponseDto> getUserPhotos(String email, Long userId);
 
-    List<com.sunflower.pinpic.photo.dto.UserClusterResponseDto> getUserClusters(String email, String userId);
+    List<com.sunflower.pinpic.photo.dto.UserClusterResponseDto> getUserClusters(String email, Long userId);
     
     InitiateUploadResponseDto initiateProfilePhotoUpload(String email, String extension);
     com.sunflower.pinpic.user.dto.ProfilePhotoConfirmResponseDto confirmProfilePhotoUpload(String email, String s3Key);

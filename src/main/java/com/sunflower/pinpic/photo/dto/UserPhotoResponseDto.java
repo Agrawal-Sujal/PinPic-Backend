@@ -11,9 +11,9 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class UserPhotoResponseDto {
-    private String photoId;
-    private String userId;
-    private String clusterId;
+    private Long photoId;
+    private Long userId;
+    private Long clusterId;
     private Location location;
     private String name;
     private String downloadUrl;

@@ -11,7 +11,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class UserProfileResponseDto {
-    private String id;
+    private Long id;
     private String email;
     private String username;
     private String name;

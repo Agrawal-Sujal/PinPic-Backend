@@ -12,6 +12,6 @@ import lombok.NoArgsConstructor;
 public class DeviceRegistrationRequestDto {
     private String deviceId;
     private String device;
-    private String userId;
+    private Long userId;
     private String lastAckCursor;
 }

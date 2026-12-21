@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 public class ConfirmUploadRequestDto {
     private String s3Key;
     private String name;
-    private String clusterId;
+    private Long clusterId;
 
     @JsonFormat(pattern = "[yyyy-MM-dd'T'HH:mm:ss[.SSS]][yyyy-MM-dd'T'HH:mm:ss][yyyy-MM-dd HH:mm:ss][yyyy-MM-dd]")
     private LocalDateTime takenAt;

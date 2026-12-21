@@ -11,17 +11,17 @@ import java.util.Collection;
 import java.util.List;
 
 @Repository
-public interface ClusterRepository extends JpaRepository<Cluster, String> {
-    List<Cluster> findByUserId(String userId);
+public interface ClusterRepository extends JpaRepository<Cluster, Long> {
+    List<Cluster> findByUserId(Long userId);
 
     @Query("SELECT c FROM Cluster c WHERE c.userId = :userId AND (c.visibility IN :visibilities OR c.visibility IS NULL) AND c.location IS NOT NULL")
     List<Cluster> findVisibleClustersForUser(
-            @Param("userId") String userId,
+            @Param("userId") Long userId,
             @Param("visibilities") Collection<Visibility> visibilities
     );
 
     List<Cluster> findByUserIdAndRevisionGreaterThanOrderByRevisionAsc(
-            String userId,
+            Long userId,
             Long revision,
             org.springframework.data.domain.Pageable pageable
     );

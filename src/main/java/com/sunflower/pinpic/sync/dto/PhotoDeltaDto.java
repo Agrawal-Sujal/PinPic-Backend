@@ -14,11 +14,11 @@ import lombok.NoArgsConstructor;
 @Builder
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class PhotoDeltaDto {
-    private String photoId;
+    private Long photoId;
     private Long revision;
     private Boolean isEcho;
     private Boolean isDeleted;
-    private String clusterId;
+    private Long clusterId;
     private String name;
     private String s3Key;
     private String downloadUrl;

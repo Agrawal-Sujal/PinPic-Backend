@@ -10,5 +10,5 @@ import java.util.List;
 @NoArgsConstructor
 @AllArgsConstructor
 public class DeletePhotosRequestDto {
-    private List<String> photoIds;
+    private List<Long> photoIds;
 }

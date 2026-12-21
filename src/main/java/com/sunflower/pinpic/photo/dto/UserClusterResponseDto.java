@@ -15,9 +15,9 @@ import java.util.List;
 @AllArgsConstructor
 public class UserClusterResponseDto {
     private String clusterId;
-    private String userId;
+    private Long userId;
     private Location location;
-    private String thumbnailPhotoId;
+    private Long thumbnailPhotoId;
     private String thumbnailUrl;
     private Integer photoCount;
     private Visibility visibility;

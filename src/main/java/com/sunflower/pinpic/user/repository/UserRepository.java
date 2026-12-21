@@ -10,11 +10,11 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface UserRepository extends JpaRepository<User, String> {
+public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByEmail(String email);
     boolean existsByUsername(String username);
-    List<User> findByIdIn(List<String> ids);
+    List<User> findByIdIn(List<Long> ids);
 
-    @Query("SELECT u FROM User u WHERE (:currentUserId = '' OR u.id != :currentUserId) AND ((u.name IS NOT NULL AND LOWER(u.name) LIKE LOWER(CONCAT('%', :query, '%'))) OR (u.username IS NOT NULL AND LOWER(u.username) LIKE LOWER(CONCAT('%', :query, '%'))))")
-    List<User> searchUsers(@Param("query") String query, @Param("currentUserId") String currentUserId);
+    @Query("SELECT u FROM User u WHERE (:currentUserId IS NULL OR u.id != :currentUserId) AND ((u.name IS NOT NULL AND LOWER(u.name) LIKE LOWER(CONCAT('%', :query, '%'))) OR (u.username IS NOT NULL AND LOWER(u.username) LIKE LOWER(CONCAT('%', :query, '%'))))")
+    List<User> searchUsers(@Param("query") String query, @Param("currentUserId") Long currentUserId);
 }

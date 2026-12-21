@@ -13,7 +13,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.Optional;
-import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -25,22 +24,23 @@ public class DeviceServiceImpl implements DeviceService {
     @Override
     @Transactional
     public DeviceResponseDto registerOrGetDevice(DeviceRegistrationRequestDto request, String userEmail) {
-        String resolvedUserId = null;
+        Long resolvedUserId = null;
         if (userEmail != null && !userEmail.isBlank()) {
             Optional<User> userOpt = userRepository.findByEmail(userEmail);
             if (userOpt.isPresent()) {
                 resolvedUserId = userOpt.get().getId();
             }
         }
-        if (resolvedUserId == null && request.getUserId() != null && !request.getUserId().isBlank()) {
+        if (resolvedUserId == null && request.getUserId() != null) {
             resolvedUserId = request.getUserId();
         }
 
         String now = Instant.now().toString();
         Device deviceEntity = null;
 
-        if (request.getDeviceId() != null && !request.getDeviceId().isBlank()) {
-            Optional<Device> existingOpt = deviceRepository.findById(request.getDeviceId());
+        Long requestedDeviceId = parseLongOrNull(request.getDeviceId());
+        if (requestedDeviceId != null) {
+            Optional<Device> existingOpt = deviceRepository.findById(requestedDeviceId);
             if (existingOpt.isPresent()) {
                 deviceEntity = existingOpt.get();
                 deviceEntity.setLastSeenAt(now);
@@ -59,12 +59,7 @@ public class DeviceServiceImpl implements DeviceService {
         }
 
         if (deviceEntity == null) {
-            String deviceId = (request.getDeviceId() != null && !request.getDeviceId().isBlank())
-                    ? request.getDeviceId()
-                    : UUID.randomUUID().toString();
-
             deviceEntity = Device.builder()
-                    .deviceId(deviceId)
                     .device(request.getDevice())
                     .userId(resolvedUserId)
                     .lastAckCursor(request.getLastAckCursor())
@@ -80,10 +75,21 @@ public class DeviceServiceImpl implements DeviceService {
     }
 
     @Override
-    public DeviceResponseDto getDeviceById(String deviceId) {
+    public DeviceResponseDto getDeviceById(Long deviceId) {
         Device device = deviceRepository.findById(deviceId)
                 .orElseThrow(() -> new IllegalArgumentException("Device not found with id: " + deviceId));
         return mapToDto(device);
+    }
+
+    private Long parseLongOrNull(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     private DeviceResponseDto mapToDto(Device device) {
