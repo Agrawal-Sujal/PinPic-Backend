@@ -20,6 +20,14 @@ public class PhotoSyncDto {
     private String takenAt;
     private String editedAt;
     private Location location;
+    private Boolean isLocationEdited;
+    private Boolean isDateEdited;
+    private Double originalLatitude;
+    private Double originalLongitude;
+    private String originalLocationName;
+    private String originalTakenAt;
+    private Boolean clearLocation;
+    private Boolean clearCluster;
     private Visibility visibility;
     private Long size;
     private Boolean isDeleted;

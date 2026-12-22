@@ -45,6 +45,22 @@ public class Photo {
     @Embedded
     private Location location;
 
+    @Builder.Default
+    @Column(nullable = false)
+    private Boolean isLocationEdited = false;
+
+    @Builder.Default
+    @Column(nullable = false)
+    private Boolean isDateEdited = false;
+
+    private Double originalLatitude;
+
+    private Double originalLongitude;
+
+    private String originalLocationName;
+
+    private LocalDateTime originalTakenAt;
+
     @Enumerated(EnumType.STRING)
     @Builder.Default
     private Visibility visibility = Visibility.PRIVATE;

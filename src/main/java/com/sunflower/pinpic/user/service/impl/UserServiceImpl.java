@@ -237,6 +237,12 @@ public class UserServiceImpl implements UserService {
                 .photoUrl(photo.getPhotoUrl())
                 .visibility(photo.getVisibility() != null ? photo.getVisibility().name() : null)
                 .takenAt(photo.getTakenAt() != null ? photo.getTakenAt().toString() : null)
+                .isLocationEdited(Boolean.TRUE.equals(photo.getIsLocationEdited()))
+                .isDateEdited(Boolean.TRUE.equals(photo.getIsDateEdited()))
+                .originalLatitude(photo.getOriginalLatitude())
+                .originalLongitude(photo.getOriginalLongitude())
+                .originalLocationName(photo.getOriginalLocationName())
+                .originalTakenAt(photo.getOriginalTakenAt() != null ? photo.getOriginalTakenAt().toString() : null)
                 .build()).collect(Collectors.toList());
     }
 
