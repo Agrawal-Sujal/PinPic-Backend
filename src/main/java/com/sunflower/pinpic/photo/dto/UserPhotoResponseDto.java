@@ -16,7 +16,7 @@ public class UserPhotoResponseDto {
     private Long clusterId;
     private Location location;
     private String name;
-    private String downloadUrl;
+    private String photoUrl;
     private String visibility;
     private String takenAt;
 }

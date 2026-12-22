@@ -33,7 +33,8 @@ public class Photo {
 
     private String name;
 
-    private String s3Key;
+    @Column(length = 1024)
+    private String photoUrl;
 
     private LocalDateTime takenAt;
 
@@ -48,9 +49,6 @@ public class Photo {
     @Builder.Default
     private Visibility visibility = Visibility.PRIVATE;
 
-    @Builder.Default
-    private Boolean isDeleted = false;
-    
     private Long size;
 
     @Builder.Default

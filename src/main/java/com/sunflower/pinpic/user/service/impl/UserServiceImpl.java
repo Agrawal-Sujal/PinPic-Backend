@@ -216,25 +216,16 @@ public class UserServiceImpl implements UserService {
             return t2.compareTo(t1);
         });
 
-        return photos.stream().map(photo -> {
-            String downloadUrl = null;
-            if (photo.getS3Key() != null && !photo.getS3Key().isBlank()) {
-                try {
-                    downloadUrl = s3Service.getDownloadPresignedUrl(photo.getS3Key());
-                } catch (Exception ignored) {
-                }
-            }
-            return UserPhotoResponseDto.builder()
-                    .photoId(photo.getPhotoId())
-                    .userId(photo.getUserId())
-                    .clusterId(photo.getClusterId())
-                    .location(photo.getLocation())
-                    .name(photo.getName())
-                    .downloadUrl(downloadUrl)
-                    .visibility(photo.getVisibility() != null ? photo.getVisibility().name() : null)
-                    .takenAt(photo.getTakenAt() != null ? photo.getTakenAt().toString() : null)
-                    .build();
-        }).collect(Collectors.toList());
+        return photos.stream().map(photo -> UserPhotoResponseDto.builder()
+                .photoId(photo.getPhotoId())
+                .userId(photo.getUserId())
+                .clusterId(photo.getClusterId())
+                .location(photo.getLocation())
+                .name(photo.getName())
+                .photoUrl(photo.getPhotoUrl())
+                .visibility(photo.getVisibility() != null ? photo.getVisibility().name() : null)
+                .takenAt(photo.getTakenAt() != null ? photo.getTakenAt().toString() : null)
+                .build()).collect(Collectors.toList());
     }
 
     @Override
@@ -268,7 +259,7 @@ public class UserServiceImpl implements UserService {
 
             List<Photo> clusterPhotos = photoRepository.findByClusterId(cluster.getClusterId());
             List<Photo> visiblePhotos = clusterPhotos.stream()
-                    .filter(p -> p.getIsDeleted() == null || !p.getIsDeleted())
+                    .filter(p -> p.getDeletedAt() == null)
                     .filter(p -> p.getVisibility() != null && allowedVisibilities.contains(p.getVisibility()))
                     .sorted((p1, p2) -> {
                         LocalDateTime t1 = p1.getTakenAt() != null ? p1.getTakenAt() : p1.getUploadedAt();
@@ -284,38 +275,28 @@ public class UserServiceImpl implements UserService {
                 continue;
             }
 
-            List<UserPhotoResponseDto> photoDtos = visiblePhotos.stream().map(photo -> {
-                String downloadUrl = null;
-                if (photo.getS3Key() != null && !photo.getS3Key().isBlank()) {
-                    try {
-                        downloadUrl = s3Service.getDownloadPresignedUrl(photo.getS3Key());
-                    } catch (Exception ignored) {
-                    }
-                }
-                return UserPhotoResponseDto.builder()
-                        .photoId(photo.getPhotoId())
-                        .userId(photo.getUserId())
-                        .clusterId(photo.getClusterId() != null ? photo.getClusterId() : cluster.getClusterId())
-                        .location(photo.getLocation() != null ? photo.getLocation() : cluster.getLocation())
-                        .name(photo.getName())
-                        .downloadUrl(downloadUrl)
-                        .visibility(photo.getVisibility() != null ? photo.getVisibility().name() : null)
-                        .takenAt(photo.getTakenAt() != null ? photo.getTakenAt().toString() : null)
-                        .build();
-            }).collect(Collectors.toList());
+            List<UserPhotoResponseDto> photoDtos = visiblePhotos.stream().map(photo ->
+                    UserPhotoResponseDto.builder()
+                            .photoId(photo.getPhotoId())
+                            .userId(photo.getUserId())
+                            .clusterId(photo.getClusterId() != null ? photo.getClusterId() : cluster.getClusterId())
+                            .location(photo.getLocation() != null ? photo.getLocation() : cluster.getLocation())
+                            .name(photo.getName())
+                            .photoUrl(photo.getPhotoUrl())
+                            .visibility(photo.getVisibility() != null ? photo.getVisibility().name() : null)
+                            .takenAt(photo.getTakenAt() != null ? photo.getTakenAt().toString() : null)
+                            .build()
+            ).collect(Collectors.toList());
 
             String thumbnailUrl = null;
             if (cluster.getThumbnailPhotoId() != null) {
                 Photo thumb = photoRepository.findById(cluster.getThumbnailPhotoId()).orElse(null);
-                if (thumb != null && thumb.getS3Key() != null) {
-                    try {
-                        thumbnailUrl = s3Service.getDownloadPresignedUrl(thumb.getS3Key());
-                    } catch (Exception ignored) {
-                    }
+                if (thumb != null) {
+                    thumbnailUrl = thumb.getPhotoUrl();
                 }
             }
             if (thumbnailUrl == null && !photoDtos.isEmpty()) {
-                thumbnailUrl = photoDtos.get(0).getDownloadUrl();
+                thumbnailUrl = photoDtos.get(0).getPhotoUrl();
             }
 
             result.add(UserClusterResponseDto.builder()
@@ -335,20 +316,13 @@ public class UserServiceImpl implements UserService {
         for (Photo p : allVisibleUserPhotos) {
             if (p.getLocation() != null && p.getLocation().getLatitude() != null && p.getLocation().getLongitude() != null) {
                 if (p.getClusterId() == null || !processedClusterIds.contains(p.getClusterId())) {
-                    String downloadUrl = null;
-                    if (p.getS3Key() != null && !p.getS3Key().isBlank()) {
-                        try {
-                            downloadUrl = s3Service.getDownloadPresignedUrl(p.getS3Key());
-                        } catch (Exception ignored) {
-                        }
-                    }
                     UserPhotoResponseDto photoDto = UserPhotoResponseDto.builder()
                             .photoId(p.getPhotoId())
                             .userId(p.getUserId())
                             .clusterId(p.getClusterId())
                             .location(p.getLocation())
                             .name(p.getName())
-                            .downloadUrl(downloadUrl)
+                            .photoUrl(p.getPhotoUrl())
                             .visibility(p.getVisibility() != null ? p.getVisibility().name() : null)
                             .takenAt(p.getTakenAt() != null ? p.getTakenAt().toString() : null)
                             .build();
@@ -358,7 +332,7 @@ public class UserServiceImpl implements UserService {
                             .userId(p.getUserId())
                             .location(p.getLocation())
                             .thumbnailPhotoId(p.getPhotoId())
-                            .thumbnailUrl(downloadUrl)
+                            .thumbnailUrl(p.getPhotoUrl())
                             .photoCount(1)
                             .visibility(p.getVisibility())
                             .photos(java.util.Collections.singletonList(photoDto))

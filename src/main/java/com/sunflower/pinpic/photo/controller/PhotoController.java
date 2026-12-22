@@ -1,10 +1,8 @@
 package com.sunflower.pinpic.photo.controller;
 
-import com.sunflower.pinpic.photo.dto.ConfirmUploadRequestDto;
 import com.sunflower.pinpic.photo.dto.DeletePhotosRequestDto;
 import com.sunflower.pinpic.photo.dto.InitiateUploadRequestDto;
-import com.sunflower.pinpic.photo.dto.InitiateUploadResponseDto;
-import com.sunflower.pinpic.photo.entity.Photo;
+import com.sunflower.pinpic.photo.dto.PhotoInitiateUploadResponseDto;
 import com.sunflower.pinpic.photo.service.PhotoService;
 import com.sunflower.pinpic.user.entity.User;
 import com.sunflower.pinpic.user.repository.UserRepository;
@@ -36,14 +34,8 @@ public class PhotoController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("User not found");
         }
 
-        InitiateUploadResponseDto response = photoService.initiateUpload(request, user.getId());
+        PhotoInitiateUploadResponseDto response = photoService.initiateUpload(request, user.getId());
         return ResponseEntity.ok(response);
-    }
-
-    @PostMapping("/confirm-upload")
-    public ResponseEntity<Photo> confirmUpload(@RequestBody ConfirmUploadRequestDto request) {
-        Photo updatedPhoto = photoService.confirmUpload(request);
-        return ResponseEntity.ok(updatedPhoto);
     }
 
     @DeleteMapping("/{photoId}")

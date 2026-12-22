@@ -15,16 +15,6 @@ public class S3TestController {
     @Autowired
     private S3Service s3Service;
 
-    @GetMapping("/presigned-url")
-    public ResponseEntity<String> getPresignedUrl(@RequestParam String objectKey) {
-        try {
-            String url = s3Service.getDownloadPresignedUrl(objectKey);
-            return ResponseEntity.ok(url);
-        } catch (Exception e) {
-            return ResponseEntity.internalServerError().body("Error generating presigned URL: " + e.getMessage());
-        }
-    }
-
     @GetMapping("/presigned-url-upload")
     public ResponseEntity<String> getUploadPresignedUrl(@RequestParam String objectKey) {
         try {

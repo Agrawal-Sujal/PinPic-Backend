@@ -4,7 +4,6 @@ import com.sunflower.pinpic.photo.entity.Photo;
 import com.sunflower.pinpic.photo.entity.Visibility;
 import com.sunflower.pinpic.photo.repository.ClusterRepository;
 import com.sunflower.pinpic.photo.repository.PhotoRepository;
-import com.sunflower.pinpic.storage.S3Service;
 import com.sunflower.pinpic.sync.dto.*;
 import com.sunflower.pinpic.user.entity.User;
 import com.sunflower.pinpic.user.repository.UserRepository;
@@ -35,9 +34,6 @@ class SyncServiceTest {
 
     @Mock
     private PhotoRepository photoRepository;
-
-    @Mock
-    private S3Service s3Service;
 
     @Mock
     private jakarta.persistence.EntityManager entityManager;
@@ -85,7 +81,7 @@ class SyncServiceTest {
                 .photoId(2L)
                 .userId(123L)
                 .name("cloud.jpg")
-                .s3Key("123/cloud.jpg")
+                .photoUrl("https://bucket.s3.region.amazonaws.com/123/cloud.jpg")
                 .revision(102L)
                 .lastModifiedDeviceId("device-B")
                 .build();
@@ -98,9 +94,6 @@ class SyncServiceTest {
                 eq(123L), eq(100L), any(PageRequest.class)
         )).thenReturn(List.of());
 
-        when(s3Service.getDownloadPresignedUrl("123/cloud.jpg"))
-                .thenReturn("https://s3.amazonaws.com/presigned-photo-2");
-
         var response = syncService.pullDeltas("test@example.com", "device-A", 100L, 50);
 
         assertNotNull(response);
@@ -111,13 +104,13 @@ class SyncServiceTest {
         var p1 = response.getPhotos().get(0);
         assertEquals(1L, p1.getPhotoId());
         assertTrue(p1.getIsEcho());
-        assertNull(p1.getDownloadUrl(), "Echoes must not include heavy download URLs");
+        assertNull(p1.getPhotoUrl(), "Echoes must not include photo URLs");
 
         // Second item is an EXTERNAL change from device-B
         var p2 = response.getPhotos().get(1);
         assertEquals(2L, p2.getPhotoId());
         assertFalse(p2.getIsEcho());
-        assertEquals("https://s3.amazonaws.com/presigned-photo-2", p2.getDownloadUrl());
+        assertEquals("https://bucket.s3.region.amazonaws.com/123/cloud.jpg", p2.getPhotoUrl());
         assertEquals("cloud.jpg", p2.getName());
     }
 

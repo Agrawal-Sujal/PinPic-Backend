@@ -16,7 +16,7 @@ public class PhotoSyncDto {
     private Long globalPhotoId;
     private Long globalClusterId;
     private String name;
-    private String s3Key;
+    private String photoUrl;
     private String takenAt;
     private String editedAt;
     private Location location;
