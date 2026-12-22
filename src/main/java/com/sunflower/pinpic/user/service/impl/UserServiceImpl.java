@@ -122,26 +122,47 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public List<UserProfileResponseDto> getFollowers(Long userId) {
+    public List<UserProfileResponseDto> getFollowers(String email, Long userId) {
         List<Follower> followers = followerRepository.findAllByFollowingId(userId);
         List<Long> followerIds = followers.stream()
                 .map(Follower::getFollowerId)
                 .collect(Collectors.toList());
-                
-        return userRepository.findByIdIn(followerIds).stream()
-                .map(this::mapToDto)
-                .collect(Collectors.toList());
+
+        return mapUsersWithFollowingStatus(email, followerIds);
     }
 
     @Override
-    public List<UserProfileResponseDto> getFollowings(Long userId) {
+    public List<UserProfileResponseDto> getFollowings(String email, Long userId) {
         List<Follower> followings = followerRepository.findAllByFollowerId(userId);
         List<Long> followingIds = followings.stream()
                 .map(Follower::getFollowingId)
                 .collect(Collectors.toList());
-                
-        return userRepository.findByIdIn(followingIds).stream()
-                .map(this::mapToDto)
+
+        return mapUsersWithFollowingStatus(email, followingIds);
+    }
+
+    private List<UserProfileResponseDto> mapUsersWithFollowingStatus(String email, List<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        Set<Long> currentUserFollowingIds = Collections.emptySet();
+        if (email != null) {
+            User currentUser = userRepository.findByEmail(email).orElse(null);
+            if (currentUser != null) {
+                currentUserFollowingIds = followerRepository.findAllByFollowerId(currentUser.getId()).stream()
+                        .map(Follower::getFollowingId)
+                        .collect(Collectors.toSet());
+            }
+        }
+
+        final Set<Long> followingSet = currentUserFollowingIds;
+        return userRepository.findByIdIn(userIds).stream()
+                .map(user -> {
+                    UserProfileResponseDto dto = mapToDto(user);
+                    dto.setIsFollowing(followingSet.contains(user.getId()));
+                    return dto;
+                })
                 .collect(Collectors.toList());
     }
 

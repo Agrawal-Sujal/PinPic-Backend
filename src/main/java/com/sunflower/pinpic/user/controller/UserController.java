@@ -83,12 +83,14 @@ public class UserController {
     }
 
     @GetMapping("/{userId}/followers")
-    public ResponseEntity<List<UserProfileResponseDto>> getFollowers(@PathVariable Long userId) {
-        return ResponseEntity.ok(userService.getFollowers(userId));
+    public ResponseEntity<List<UserProfileResponseDto>> getFollowers(@PathVariable Long userId, Principal principal) {
+        String email = principal != null ? principal.getName() : null;
+        return ResponseEntity.ok(userService.getFollowers(email, userId));
     }
 
     @GetMapping("/{userId}/followings")
-    public ResponseEntity<List<UserProfileResponseDto>> getFollowings(@PathVariable Long userId) {
-        return ResponseEntity.ok(userService.getFollowings(userId));
+    public ResponseEntity<List<UserProfileResponseDto>> getFollowings(@PathVariable Long userId, Principal principal) {
+        String email = principal != null ? principal.getName() : null;
+        return ResponseEntity.ok(userService.getFollowings(email, userId));
     }
 }
