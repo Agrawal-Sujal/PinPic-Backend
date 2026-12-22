@@ -92,7 +92,6 @@ public class SyncService {
                     if (dto.getPhotoCount() != null) cluster.setPhotoCount(dto.getPhotoCount());
                     if (dto.getPublicPhotoCount() != null) cluster.setPublicPhotoCount(dto.getPublicPhotoCount());
                     if (dto.getPrivatePhotoCount() != null) cluster.setPrivatePhotoCount(dto.getPrivatePhotoCount());
-                    if (dto.getFriendPhotoCount() != null) cluster.setFriendPhotoCount(dto.getFriendPhotoCount());
                     if (dto.getVisibility() != null) {
                         cluster.setVisibility(dto.getVisibility());
                     } else {
@@ -207,7 +206,6 @@ public class SyncService {
                     .visibility(c.getVisibility())
                     .publicPhotoCount(c.getPublicPhotoCount())
                     .privatePhotoCount(c.getPrivatePhotoCount())
-                    .friendPhotoCount(c.getFriendPhotoCount())
                     .build();
         }).toList();
 

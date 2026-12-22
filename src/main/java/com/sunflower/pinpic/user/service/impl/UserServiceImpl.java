@@ -192,16 +192,7 @@ public class UserServiceImpl implements UserService {
         allowedVisibilities.add(Visibility.PUBLIC);
 
         if (currentUser.getId().equals(userId)) {
-            allowedVisibilities.add(Visibility.FRIENDS);
             allowedVisibilities.add(Visibility.PRIVATE);
-        } else {
-            boolean isFollowing = followerRepository.existsByFollowerIdAndFollowingId(currentUser.getId(), userId);
-            boolean isFollower = followerRepository.existsByFollowerIdAndFollowingId(userId, currentUser.getId());
-            boolean areFriends = isFollowing || isFollower;
-
-            if (areFriends) {
-                allowedVisibilities.add(Visibility.FRIENDS);
-            }
         }
 
         List<Photo> photos = photoRepository.findVisiblePhotosForUser(userId, allowedVisibilities);
@@ -240,14 +231,7 @@ public class UserServiceImpl implements UserService {
         allowedVisibilities.add(Visibility.PUBLIC);
 
         if (currentUser.getId().equals(userId)) {
-            allowedVisibilities.add(Visibility.FRIENDS);
             allowedVisibilities.add(Visibility.PRIVATE);
-        } else {
-            boolean isFollowing = followerRepository.existsByFollowerIdAndFollowingId(currentUser.getId(), userId);
-            boolean isFollower = followerRepository.existsByFollowerIdAndFollowingId(userId, currentUser.getId());
-            if (isFollowing || isFollower) {
-                allowedVisibilities.add(Visibility.FRIENDS);
-            }
         }
 
         List<Cluster> clusters = clusterRepository.findVisibleClustersForUser(userId, allowedVisibilities);
