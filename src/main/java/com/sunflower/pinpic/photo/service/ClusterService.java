@@ -37,7 +37,6 @@ public class ClusterService {
                 cluster.setPhotoCount(dto.getPhotoCount() != null ? dto.getPhotoCount() : cluster.getPhotoCount());
                 if (dto.getPublicPhotoCount() != null) cluster.setPublicPhotoCount(dto.getPublicPhotoCount());
                 if (dto.getPrivatePhotoCount() != null) cluster.setPrivatePhotoCount(dto.getPrivatePhotoCount());
-                if (dto.getFriendPhotoCount() != null) cluster.setFriendPhotoCount(dto.getFriendPhotoCount());
                 if (dto.getVisibility() != null) {
                     cluster.setVisibility(dto.getVisibility());
                 } else {
@@ -55,7 +54,6 @@ public class ClusterService {
                 .photoCount(dto.getPhotoCount() != null ? dto.getPhotoCount() : 0)
                 .publicPhotoCount(dto.getPublicPhotoCount() != null ? dto.getPublicPhotoCount() : 0)
                 .privatePhotoCount(dto.getPrivatePhotoCount() != null ? dto.getPrivatePhotoCount() : 0)
-                .friendPhotoCount(dto.getFriendPhotoCount() != null ? dto.getFriendPhotoCount() : 0)
                 .visibility(dto.getVisibility())
                 .createdAt(now)
                 .updatedAt(now)
@@ -102,7 +100,6 @@ public class ClusterService {
                 .visibility(cluster.getVisibility())
                 .publicPhotoCount(cluster.getPublicPhotoCount())
                 .privatePhotoCount(cluster.getPrivatePhotoCount())
-                .friendPhotoCount(cluster.getFriendPhotoCount())
                 .createdAt(cluster.getCreatedAt())
                 .updatedAt(cluster.getUpdatedAt())
                 .build();

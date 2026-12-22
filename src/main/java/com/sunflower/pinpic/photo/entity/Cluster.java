@@ -40,9 +40,6 @@ public class Cluster {
     @Builder.Default
     private Integer privatePhotoCount = 0;
 
-    @Builder.Default
-    private Integer friendPhotoCount = 0;
-
     private LocalDateTime createdAt;
 
     private LocalDateTime updatedAt;
@@ -60,8 +57,6 @@ public class Cluster {
     public Visibility calculateVisibility() {
         if (publicPhotoCount != null && publicPhotoCount > 0) {
             return Visibility.PUBLIC;
-        } else if (friendPhotoCount != null && friendPhotoCount > 0) {
-            return Visibility.FRIENDS;
         } else {
             return Visibility.PRIVATE;
         }
@@ -69,13 +64,5 @@ public class Cluster {
 
     public void updateVisibility() {
         this.visibility = calculateVisibility();
-    }
-
-    public Integer getFriendsPhotoCount() {
-        return friendPhotoCount;
-    }
-
-    public void setFriendsPhotoCount(Integer count) {
-        this.friendPhotoCount = count;
     }
 }

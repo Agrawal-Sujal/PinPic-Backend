@@ -22,7 +22,6 @@ public class ClusterDto {
     private Visibility visibility;
     private Integer publicPhotoCount;
     private Integer privatePhotoCount;
-    private Integer friendPhotoCount;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }
