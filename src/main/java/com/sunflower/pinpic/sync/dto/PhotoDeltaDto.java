@@ -20,8 +20,7 @@ public class PhotoDeltaDto {
     private Boolean isDeleted;
     private Long clusterId;
     private String name;
-    private String s3Key;
-    private String downloadUrl;
+    private String photoUrl;
     private String takenAt;
     private String editedAt;
     private Location location;

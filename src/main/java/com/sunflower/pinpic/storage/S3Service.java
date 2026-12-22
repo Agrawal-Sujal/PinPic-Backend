@@ -42,14 +42,13 @@ public class S3Service {
         return url.toString();
     }
 
-    public String getDownloadPresignedUrl(String objectKey) {
-        // Default to 60 minutes for download URLs
-        return generatePresignedUrl(objectKey, HttpMethod.GET, 60);
-    }
-
     public String getUploadPresignedUrl(String objectKey) {
         // Default to 15 minutes for upload URLs
         return generatePresignedUrl(objectKey, HttpMethod.PUT, 15);
+    }
+
+    public String getPublicUrlForPhoto(String objectKey) {
+        return s3Client.getUrl(bucketName, objectKey).toString();
     }
 
     public Map<String, Object> getObjectMetadata(String objectKey) {

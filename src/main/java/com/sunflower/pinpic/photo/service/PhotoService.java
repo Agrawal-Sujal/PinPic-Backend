@@ -1,8 +1,7 @@
 package com.sunflower.pinpic.photo.service;
 
-import com.sunflower.pinpic.photo.dto.ConfirmUploadRequestDto;
 import com.sunflower.pinpic.photo.dto.InitiateUploadRequestDto;
-import com.sunflower.pinpic.photo.dto.InitiateUploadResponseDto;
+import com.sunflower.pinpic.photo.dto.PhotoInitiateUploadResponseDto;
 import com.sunflower.pinpic.photo.entity.Photo;
 import com.sunflower.pinpic.photo.repository.PhotoRepository;
 import com.sunflower.pinpic.storage.S3Service;
@@ -13,7 +12,6 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -28,81 +26,15 @@ public class PhotoService {
     @Autowired
     private S3Service s3Service;
 
-    public InitiateUploadResponseDto initiateUpload(InitiateUploadRequestDto request, Long userId) {
+    public PhotoInitiateUploadResponseDto initiateUpload(InitiateUploadRequestDto request, Long userId) {
         String uniqueId = UUID.randomUUID().toString();
-        // Create s3 key like: userId/uniqueId_filename
-        String s3Key = userId + "/" + uniqueId + "_" + request.getName();
+        // Create s3 object key like: userId/uniqueId_filename
+        String objectKey = userId + "/" + uniqueId + "_" + request.getName();
 
-        String presignedUrl = s3Service.getUploadPresignedUrl(s3Key);
+        String presignedUrl = s3Service.getUploadPresignedUrl(objectKey);
+        String photoUrl = s3Service.getPublicUrlForPhoto(objectKey);
 
-        return new InitiateUploadResponseDto(s3Key, presignedUrl);
-    }
-
-    public Photo confirmUpload(ConfirmUploadRequestDto request) {
-        String s3Key = request.getS3Key();
-
-        Map<String, Object> metadata = s3Service.getObjectMetadata(s3Key);
-        Long contentLength = (Long) metadata.get("contentLength");
-
-        LocalDateTime now = LocalDateTime.now();
-
-        // Extract userId and photo name from s3Key (format: userId/uniqueId_name)
-        Long userId = null;
-        String name = request.getName();
-
-        if (s3Key != null && s3Key.contains("/")) {
-            int slashIndex = s3Key.indexOf("/");
-            String userIdStr = s3Key.substring(0, slashIndex);
-            try {
-                userId = Long.parseLong(userIdStr);
-            } catch (NumberFormatException ignored) {
-                userId = null;
-            }
-            if (name == null || name.isBlank()) {
-                String remaining = s3Key.substring(slashIndex + 1);
-                int underscoreIndex = remaining.indexOf("_");
-                if (underscoreIndex != -1 && underscoreIndex + 1 < remaining.length()) {
-                    name = remaining.substring(underscoreIndex + 1);
-                } else {
-                    name = remaining;
-                }
-            }
-        }
-
-        LocalDateTime takenAt = request.getTakenAt() != null ? request.getTakenAt() : now;
-
-        Photo photo = photoRepository.findByS3Key(s3Key).orElse(null);
-        if (photo == null) {
-            photo = Photo.builder()
-                    .userId(userId)
-                    .clusterId(request.getClusterId())
-                    .name(name)
-                    .s3Key(s3Key)
-                    .takenAt(takenAt)
-                    .location(request.getLocation())
-                    .size(contentLength)
-                    .uploadedAt(now)
-                    .editedAt(now)
-                    .build();
-        } else {
-            photo.setSize(contentLength);
-            photo.setUploadedAt(now);
-            photo.setEditedAt(now);
-            if (request.getClusterId() != null) {
-                photo.setClusterId(request.getClusterId());
-            }
-            if (request.getLocation() != null) {
-                photo.setLocation(request.getLocation());
-            }
-            if (request.getTakenAt() != null) {
-                photo.setTakenAt(request.getTakenAt());
-            }
-            if (name != null) {
-                photo.setName(name);
-            }
-        }
-
-        return photoRepository.save(photo);
+        return new PhotoInitiateUploadResponseDto(photoUrl, presignedUrl);
     }
 
     public void deletePhoto(Long photoId, String userEmail) {
@@ -117,7 +49,6 @@ public class PhotoService {
         }
 
         LocalDateTime now = LocalDateTime.now();
-        photo.setIsDeleted(true);
         photo.setDeletedAt(now);
         photo.setEditedAt(now);
         photoRepository.save(photo);
@@ -133,7 +64,6 @@ public class PhotoService {
         LocalDateTime now = LocalDateTime.now();
         for (Photo photo : photos) {
             if (user.getId().equals(photo.getUserId())) {
-                photo.setIsDeleted(true);
                 photo.setDeletedAt(now);
                 photo.setEditedAt(now);
             }

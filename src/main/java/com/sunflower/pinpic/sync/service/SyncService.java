@@ -6,7 +6,6 @@ import com.sunflower.pinpic.photo.entity.Photo;
 import com.sunflower.pinpic.photo.entity.Visibility;
 import com.sunflower.pinpic.photo.repository.ClusterRepository;
 import com.sunflower.pinpic.photo.repository.PhotoRepository;
-import com.sunflower.pinpic.storage.S3Service;
 import com.sunflower.pinpic.sync.dto.*;
 import com.sunflower.pinpic.user.entity.User;
 import com.sunflower.pinpic.user.repository.UserRepository;
@@ -33,7 +32,6 @@ public class SyncService {
     private final ClusterRepository clusterRepository;
     private final PhotoRepository photoRepository;
     private final DeviceRepository deviceRepository;
-    private final S3Service s3Service;
     private final jakarta.persistence.EntityManager entityManager;
 
     @Transactional
@@ -138,13 +136,11 @@ public class SyncService {
 
                 if (Boolean.TRUE.equals(dto.getIsDeleted())) {
                     photo.setDeletedAt(now);
-                    photo.setIsDeleted(true);
                 } else {
                     photo.setDeletedAt(null);
-                    photo.setIsDeleted(false);
                     if (dto.getName() != null) photo.setName(dto.getName());
                     if (dto.getGlobalClusterId() != null) photo.setClusterId(dto.getGlobalClusterId());
-                    if (dto.getS3Key() != null) photo.setS3Key(dto.getS3Key());
+                    if (dto.getPhotoUrl() != null) photo.setPhotoUrl(dto.getPhotoUrl());
                     if (dto.getLocation() != null) photo.setLocation(dto.getLocation());
                     if (dto.getVisibility() != null) photo.setVisibility(dto.getVisibility());
                     if (dto.getSize() != null) photo.setSize(dto.getSize());
@@ -217,7 +213,7 @@ public class SyncService {
 
         List<PhotoDeltaDto> photoDtos = photos.stream().map(p -> {
             boolean isEcho = requestingDeviceId != null && requestingDeviceId.equals(p.getLastModifiedDeviceId());
-            boolean isDeleted = p.getDeletedAt() != null || Boolean.TRUE.equals(p.getIsDeleted());
+            boolean isDeleted = p.getDeletedAt() != null;
 
             if (isEcho) {
                 return PhotoDeltaDto.builder()
@@ -228,13 +224,6 @@ public class SyncService {
                         .build();
             }
 
-            String downloadUrl = null;
-            if (!isDeleted && p.getS3Key() != null && !p.getS3Key().isBlank()) {
-                try {
-                    downloadUrl = s3Service.getDownloadPresignedUrl(p.getS3Key());
-                } catch (Exception ignored) {}
-            }
-
             return PhotoDeltaDto.builder()
                     .photoId(p.getPhotoId())
                     .revision(p.getRevision())
@@ -242,8 +231,7 @@ public class SyncService {
                     .isDeleted(isDeleted)
                     .clusterId(p.getClusterId())
                     .name(p.getName())
-                    .s3Key(p.getS3Key())
-                    .downloadUrl(downloadUrl)
+                    .photoUrl(isDeleted ? null : p.getPhotoUrl())
                     .takenAt(p.getTakenAt() != null ? p.getTakenAt().toString() : null)
                     .editedAt(p.getEditedAt() != null ? p.getEditedAt().toString() : null)
                     .location(p.getLocation())

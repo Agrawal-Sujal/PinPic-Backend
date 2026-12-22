@@ -9,15 +9,13 @@ import org.springframework.stereotype.Repository;
 
 import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 
 @Repository
 public interface PhotoRepository extends JpaRepository<Photo, Long> {
-    Optional<Photo> findByS3Key(String s3Key);
     List<Photo> findByUserId(Long userId);
     List<Photo> findByClusterId(Long clusterId);
 
-    @Query("SELECT p FROM Photo p WHERE p.userId = :userId AND (p.isDeleted = false OR p.isDeleted IS NULL) AND p.visibility IN :visibilities")
+    @Query("SELECT p FROM Photo p WHERE p.userId = :userId AND p.deletedAt IS NULL AND p.visibility IN :visibilities")
     List<Photo> findVisiblePhotosForUser(
         @Param("userId") Long userId,
         @Param("visibilities") Collection<Visibility> visibilities
