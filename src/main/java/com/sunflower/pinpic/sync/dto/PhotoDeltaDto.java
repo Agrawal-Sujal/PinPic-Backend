@@ -24,6 +24,12 @@ public class PhotoDeltaDto {
     private String takenAt;
     private String editedAt;
     private Location location;
+    private Boolean isLocationEdited;
+    private Boolean isDateEdited;
+    private Double originalLatitude;
+    private Double originalLongitude;
+    private String originalLocationName;
+    private String originalTakenAt;
     private Visibility visibility;
     private Long size;
 }

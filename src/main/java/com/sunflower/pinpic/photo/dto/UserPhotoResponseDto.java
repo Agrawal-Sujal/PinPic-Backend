@@ -19,5 +19,11 @@ public class UserPhotoResponseDto {
     private String photoUrl;
     private String visibility;
     private String takenAt;
+    private Boolean isLocationEdited;
+    private Boolean isDateEdited;
+    private Double originalLatitude;
+    private Double originalLongitude;
+    private String originalLocationName;
+    private String originalTakenAt;
 }
 

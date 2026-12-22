@@ -2,6 +2,7 @@ package com.sunflower.pinpic.sync.service;
 
 import com.sunflower.pinpic.device.repository.DeviceRepository;
 import com.sunflower.pinpic.photo.entity.Cluster;
+import com.sunflower.pinpic.photo.entity.Location;
 import com.sunflower.pinpic.photo.entity.Photo;
 import com.sunflower.pinpic.photo.entity.Visibility;
 import com.sunflower.pinpic.photo.repository.ClusterRepository;
@@ -137,13 +138,77 @@ public class SyncService {
                     photo.setDeletedAt(now);
                 } else {
                     photo.setDeletedAt(null);
+                    boolean isNewPhoto = generatedNewId || photo.getPhotoId() == null;
+
                     if (dto.getName() != null) photo.setName(dto.getName());
-                    if (dto.getGlobalClusterId() != null) photo.setClusterId(dto.getGlobalClusterId());
+                    if (Boolean.TRUE.equals(dto.getClearCluster())) {
+                        photo.setClusterId(null);
+                    } else if (dto.getGlobalClusterId() != null) {
+                        photo.setClusterId(dto.getGlobalClusterId());
+                    }
                     if (dto.getPhotoUrl() != null) photo.setPhotoUrl(dto.getPhotoUrl());
-                    if (dto.getLocation() != null) photo.setLocation(dto.getLocation());
+
+                    // Handle location updates and preserve original location on first edit
+                    if (Boolean.TRUE.equals(dto.getClearLocation())) {
+                        if (!isNewPhoto && photo.getLocation() != null && !Boolean.TRUE.equals(photo.getIsLocationEdited())) {
+                            photo.setOriginalLatitude(photo.getLocation().getLatitude());
+                            photo.setOriginalLongitude(photo.getLocation().getLongitude());
+                            photo.setOriginalLocationName(photo.getLocation().getLocationName());
+                        }
+                        if (!isNewPhoto && (photo.getLocation() != null || Boolean.TRUE.equals(dto.getIsLocationEdited()))) {
+                            photo.setIsLocationEdited(true);
+                        }
+                        photo.setLocation(null);
+                    } else if (dto.getLocation() != null) {
+                        Location oldLoc = photo.getLocation();
+                        boolean locChanged = !isNewPhoto && isLocationDifferent(oldLoc, dto.getLocation());
+                        if (locChanged && !Boolean.TRUE.equals(photo.getIsLocationEdited())) {
+                            photo.setOriginalLatitude(oldLoc != null ? oldLoc.getLatitude() : null);
+                            photo.setOriginalLongitude(oldLoc != null ? oldLoc.getLongitude() : null);
+                            photo.setOriginalLocationName(oldLoc != null ? oldLoc.getLocationName() : null);
+                        }
+                        if (locChanged || Boolean.TRUE.equals(dto.getIsLocationEdited())) {
+                            photo.setIsLocationEdited(true);
+                        }
+                        photo.setLocation(dto.getLocation());
+                    }
+
+                    // Always allow client-supplied original location snapshot if not yet stored
+                    if (Boolean.TRUE.equals(dto.getIsLocationEdited())) {
+                        photo.setIsLocationEdited(true);
+                        if (photo.getOriginalLatitude() == null && dto.getOriginalLatitude() != null) {
+                            photo.setOriginalLatitude(dto.getOriginalLatitude());
+                        }
+                        if (photo.getOriginalLongitude() == null && dto.getOriginalLongitude() != null) {
+                            photo.setOriginalLongitude(dto.getOriginalLongitude());
+                        }
+                        if (photo.getOriginalLocationName() == null && dto.getOriginalLocationName() != null) {
+                            photo.setOriginalLocationName(dto.getOriginalLocationName());
+                        }
+                    }
+
                     if (dto.getVisibility() != null) photo.setVisibility(dto.getVisibility());
                     if (dto.getSize() != null) photo.setSize(dto.getSize());
-                    if (dto.getTakenAt() != null) photo.setTakenAt(parseDateTime(dto.getTakenAt()));
+
+                    // Handle takenAt updates and preserve original takenAt on first edit
+                    if (dto.getTakenAt() != null) {
+                        LocalDateTime newTakenAt = parseDateTime(dto.getTakenAt());
+                        LocalDateTime oldTakenAt = photo.getTakenAt();
+                        boolean dateChanged = !isNewPhoto && isDateTimeDifferent(oldTakenAt, newTakenAt);
+                        if (dateChanged && !Boolean.TRUE.equals(photo.getIsDateEdited())) {
+                            photo.setOriginalTakenAt(oldTakenAt);
+                        }
+                        if (dateChanged || Boolean.TRUE.equals(dto.getIsDateEdited())) {
+                            photo.setIsDateEdited(true);
+                        }
+                        photo.setTakenAt(newTakenAt);
+                    }
+                    if (Boolean.TRUE.equals(dto.getIsDateEdited())) {
+                        photo.setIsDateEdited(true);
+                        if (photo.getOriginalTakenAt() == null && dto.getOriginalTakenAt() != null) {
+                            photo.setOriginalTakenAt(parseDateTime(dto.getOriginalTakenAt()));
+                        }
+                    }
                 }
                 Photo savedPhoto = photoRepository.save(photo);
 
@@ -233,6 +298,12 @@ public class SyncService {
                     .takenAt(p.getTakenAt() != null ? p.getTakenAt().toString() : null)
                     .editedAt(p.getEditedAt() != null ? p.getEditedAt().toString() : null)
                     .location(p.getLocation())
+                    .isLocationEdited(Boolean.TRUE.equals(p.getIsLocationEdited()))
+                    .isDateEdited(Boolean.TRUE.equals(p.getIsDateEdited()))
+                    .originalLatitude(p.getOriginalLatitude())
+                    .originalLongitude(p.getOriginalLongitude())
+                    .originalLocationName(p.getOriginalLocationName())
+                    .originalTakenAt(p.getOriginalTakenAt() != null ? p.getOriginalTakenAt().toString() : null)
                     .visibility(p.getVisibility())
                     .size(p.getSize())
                     .build();
@@ -247,6 +318,28 @@ public class SyncService {
                 .hasMore(hasMore)
                 .resetRequired(false)
                 .build();
+    }
+
+    private boolean isLocationDifferent(Location a, Location b) {
+        if (a == null && b == null) return false;
+        if (a == null || b == null) return true;
+        if (!doubleEquals(a.getLatitude(), b.getLatitude())) return true;
+        if (!doubleEquals(a.getLongitude(), b.getLongitude())) return true;
+        String nameA = a.getLocationName() != null ? a.getLocationName().trim() : "";
+        String nameB = b.getLocationName() != null ? b.getLocationName().trim() : "";
+        return !nameA.equals(nameB);
+    }
+
+    private boolean doubleEquals(Double a, Double b) {
+        if (a == null && b == null) return true;
+        if (a == null || b == null) return false;
+        return Math.abs(a - b) < 1e-6;
+    }
+
+    private boolean isDateTimeDifferent(LocalDateTime a, LocalDateTime b) {
+        if (a == null && b == null) return false;
+        if (a == null || b == null) return true;
+        return Math.abs(java.time.Duration.between(a, b).getSeconds()) >= 1;
     }
 
     private Long parseLongOrNull(String value) {
