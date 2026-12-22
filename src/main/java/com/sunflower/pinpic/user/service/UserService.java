@@ -13,8 +13,8 @@ public interface UserService {
     
     void follow(String email, Long followingId);
     void unfollow(String email, Long followingId);
-    List<UserProfileResponseDto> getFollowers(Long userId);
-    List<UserProfileResponseDto> getFollowings(Long userId);
+    List<UserProfileResponseDto> getFollowers(String email, Long userId);
+    List<UserProfileResponseDto> getFollowings(String email, Long userId);
     List<UserProfileResponseDto> searchUsers(String email, String query);
     UserProfileResponseDto getUserProfileById(String email, Long userId);
     List<com.sunflower.pinpic.photo.dto.UserPhotoResponseDto> getUserPhotos(String email, Long userId);
