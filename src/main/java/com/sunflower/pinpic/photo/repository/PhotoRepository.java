@@ -20,10 +20,4 @@ public interface PhotoRepository extends JpaRepository<Photo, Long> {
         @Param("userId") Long userId,
         @Param("visibilities") Collection<Visibility> visibilities
     );
-
-    List<Photo> findByUserIdAndRevisionGreaterThanOrderByRevisionAsc(
-        Long userId,
-        Long revision,
-        org.springframework.data.domain.Pageable pageable
-    );
 }

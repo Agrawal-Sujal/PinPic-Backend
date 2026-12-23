@@ -1,10 +1,12 @@
 package com.sunflower.pinpic.sync.service;
 
+import com.sunflower.pinpic.photo.entity.Cluster;
 import com.sunflower.pinpic.photo.entity.Photo;
-import com.sunflower.pinpic.photo.entity.Visibility;
 import com.sunflower.pinpic.photo.repository.ClusterRepository;
 import com.sunflower.pinpic.photo.repository.PhotoRepository;
 import com.sunflower.pinpic.sync.dto.*;
+import com.sunflower.pinpic.sync.repository.SyncDeltaRepository;
+import com.sunflower.pinpic.sync.repository.SyncDeltaRepository.SyncDeltaEntry;
 import com.sunflower.pinpic.user.entity.User;
 import com.sunflower.pinpic.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -13,9 +15,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.PageRequest;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -34,6 +34,9 @@ class SyncServiceTest {
 
     @Mock
     private PhotoRepository photoRepository;
+
+    @Mock
+    private SyncDeltaRepository syncDeltaRepository;
 
     @Mock
     private jakarta.persistence.EntityManager entityManager;
@@ -86,21 +89,24 @@ class SyncServiceTest {
                 .lastModifiedDeviceId("device-B")
                 .build();
 
-        when(photoRepository.findByUserIdAndRevisionGreaterThanOrderByRevisionAsc(
-                eq(123L), eq(100L), any(PageRequest.class)
-        )).thenReturn(List.of(photo1, photo2));
-
-        when(clusterRepository.findByUserIdAndRevisionGreaterThanOrderByRevisionAsc(
-                eq(123L), eq(100L), any(PageRequest.class)
-        )).thenReturn(List.of());
+        when(syncDeltaRepository.findDeltasAfterRevision(123L, 100L, 51))
+                .thenReturn(List.of(
+                        new SyncDeltaEntry(SyncDeltaRepository.ENTITY_PHOTO, 1L, 101L),
+                        new SyncDeltaEntry(SyncDeltaRepository.ENTITY_PHOTO, 2L, 102L)
+                ));
+        when(photoRepository.findAllById(List.of(1L, 2L)))
+                .thenReturn(List.of(photo2, photo1));
 
         var response = syncService.pullDeltas("test@example.com", "device-A", 100L, 50);
 
         assertNotNull(response);
         assertEquals(102L, response.getNextCursor());
+        assertFalse(response.getHasMore());
+        assertTrue(response.getClusters().isEmpty());
         assertEquals(2, response.getPhotos().size());
+        verify(clusterRepository, never()).findAllById(any());
 
-        // First item is an ECHO from device-A
+        // First item is an ECHO from device-A (order preserved despite findAllById returning out of order)
         var p1 = response.getPhotos().get(0);
         assertEquals(1L, p1.getPhotoId());
         assertTrue(p1.getIsEcho());
@@ -112,6 +118,109 @@ class SyncServiceTest {
         assertFalse(p2.getIsEcho());
         assertEquals("https://bucket.s3.region.amazonaws.com/123/cloud.jpg", p2.getPhotoUrl());
         assertEquals("cloud.jpg", p2.getName());
+    }
+
+    @Test
+    void testPullDeltas_PaginatesAcrossClustersAndPhotosWithoutSkipping() {
+        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
+
+        Cluster c1 = Cluster.builder().clusterId(10L).userId(123L).revision(1L).lastModifiedDeviceId("device-B").build();
+        Cluster c2 = Cluster.builder().clusterId(11L).userId(123L).revision(2L).lastModifiedDeviceId("device-B").build();
+        Cluster c3 = Cluster.builder().clusterId(12L).userId(123L).revision(3L).lastModifiedDeviceId("device-B").build();
+        Cluster c4 = Cluster.builder().clusterId(13L).userId(123L).revision(4L).lastModifiedDeviceId("device-B").build();
+        Photo p1 = Photo.builder().photoId(20L).userId(123L).revision(5L).lastModifiedDeviceId("device-B").build();
+        Photo p2 = Photo.builder().photoId(21L).userId(123L).revision(100L).lastModifiedDeviceId("device-B").build();
+
+        // Page 1 (limit=2 -> fetch 3): clusters rev 1, 2 + lookahead cluster rev 3
+        when(syncDeltaRepository.findDeltasAfterRevision(123L, 0L, 3))
+                .thenReturn(List.of(
+                        new SyncDeltaEntry(SyncDeltaRepository.ENTITY_CLUSTER, 10L, 1L),
+                        new SyncDeltaEntry(SyncDeltaRepository.ENTITY_CLUSTER, 11L, 2L),
+                        new SyncDeltaEntry(SyncDeltaRepository.ENTITY_CLUSTER, 12L, 3L)
+                ));
+        when(clusterRepository.findAllById(List.of(10L, 11L))).thenReturn(List.of(c2, c1));
+
+        var page1 = syncService.pullDeltas("test@example.com", "device-A", 0L, 2);
+        assertEquals(2L, page1.getNextCursor());
+        assertTrue(page1.getHasMore());
+        assertEquals(List.of(10L, 11L), page1.getClusters().stream().map(ClusterDeltaDto::getClusterId).toList());
+        assertTrue(page1.getPhotos().isEmpty());
+
+        // Page 2 (cursor=2, limit=2 -> fetch 3): clusters rev 3, 4 + lookahead photo rev 5
+        when(syncDeltaRepository.findDeltasAfterRevision(123L, 2L, 3))
+                .thenReturn(List.of(
+                        new SyncDeltaEntry(SyncDeltaRepository.ENTITY_CLUSTER, 12L, 3L),
+                        new SyncDeltaEntry(SyncDeltaRepository.ENTITY_CLUSTER, 13L, 4L),
+                        new SyncDeltaEntry(SyncDeltaRepository.ENTITY_PHOTO, 20L, 5L)
+                ));
+        when(clusterRepository.findAllById(List.of(12L, 13L))).thenReturn(List.of(c4, c3));
+
+        var page2 = syncService.pullDeltas("test@example.com", "device-A", page1.getNextCursor(), 2);
+        assertEquals(4L, page2.getNextCursor());
+        assertTrue(page2.getHasMore());
+        assertEquals(List.of(12L, 13L), page2.getClusters().stream().map(ClusterDeltaDto::getClusterId).toList());
+        assertTrue(page2.getPhotos().isEmpty());
+
+        // Page 3 (cursor=4, limit=2 -> fetch 3): exact final 2 photos rev 5, 100 -> hasMore=false
+        when(syncDeltaRepository.findDeltasAfterRevision(123L, 4L, 3))
+                .thenReturn(List.of(
+                        new SyncDeltaEntry(SyncDeltaRepository.ENTITY_PHOTO, 20L, 5L),
+                        new SyncDeltaEntry(SyncDeltaRepository.ENTITY_PHOTO, 21L, 100L)
+                ));
+        when(photoRepository.findAllById(List.of(20L, 21L))).thenReturn(List.of(p2, p1));
+
+        var page3 = syncService.pullDeltas("test@example.com", "device-A", page2.getNextCursor(), 2);
+        assertEquals(100L, page3.getNextCursor());
+        assertFalse(page3.getHasMore());
+        assertTrue(page3.getClusters().isEmpty());
+        assertEquals(List.of(20L, 21L), page3.getPhotos().stream().map(PhotoDeltaDto::getPhotoId).toList());
+    }
+
+    @Test
+    void testPullDeltas_MixedPagePreservesRevisionOrder() {
+        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
+
+        Cluster c1 = Cluster.builder().clusterId(10L).userId(123L).revision(1L).lastModifiedDeviceId("device-B").build();
+        Cluster c2 = Cluster.builder().clusterId(11L).userId(123L).revision(4L).lastModifiedDeviceId("device-B").build();
+        Photo p1 = Photo.builder().photoId(20L).userId(123L).revision(2L).lastModifiedDeviceId("device-B").build();
+        Photo p2 = Photo.builder().photoId(21L).userId(123L).revision(3L).lastModifiedDeviceId("device-B").build();
+
+        when(syncDeltaRepository.findDeltasAfterRevision(123L, 0L, 5))
+                .thenReturn(List.of(
+                        new SyncDeltaEntry(SyncDeltaRepository.ENTITY_CLUSTER, 10L, 1L),
+                        new SyncDeltaEntry(SyncDeltaRepository.ENTITY_PHOTO, 20L, 2L),
+                        new SyncDeltaEntry(SyncDeltaRepository.ENTITY_PHOTO, 21L, 3L),
+                        new SyncDeltaEntry(SyncDeltaRepository.ENTITY_CLUSTER, 11L, 4L)
+                ));
+        when(clusterRepository.findAllById(List.of(10L, 11L))).thenReturn(List.of(c2, c1));
+        when(photoRepository.findAllById(List.of(20L, 21L))).thenReturn(List.of(p2, p1));
+
+        var response = syncService.pullDeltas("test@example.com", "device-A", 0L, 4);
+
+        assertEquals(4L, response.getNextCursor());
+        assertFalse(response.getHasMore());
+        assertEquals(List.of(10L, 11L), response.getClusters().stream().map(ClusterDeltaDto::getClusterId).toList());
+        assertEquals(List.of(20L, 21L), response.getPhotos().stream().map(PhotoDeltaDto::getPhotoId).toList());
+    }
+
+    @Test
+    void testPullDeltas_EmptyAndClampedLimits() {
+        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
+        when(syncDeltaRepository.findDeltasAfterRevision(eq(123L), anyLong(), anyInt()))
+                .thenReturn(List.of());
+
+        var negativeCursor = syncService.pullDeltas("test@example.com", "device-A", -5L, 0);
+        assertEquals(0L, negativeCursor.getNextCursor());
+        assertFalse(negativeCursor.getHasMore());
+        verify(syncDeltaRepository).findDeltasAfterRevision(123L, 0L, SyncService.DEFAULT_PULL_LIMIT + 1);
+
+        var oversizedLimit = syncService.pullDeltas("test@example.com", "device-A", 42L, 10_000);
+        assertEquals(42L, oversizedLimit.getNextCursor());
+        assertFalse(oversizedLimit.getHasMore());
+        verify(syncDeltaRepository).findDeltasAfterRevision(123L, 42L, SyncService.MAX_PULL_LIMIT + 1);
+
+        verify(clusterRepository, never()).findAllById(any());
+        verify(photoRepository, never()).findAllById(any());
     }
 
     @Test
