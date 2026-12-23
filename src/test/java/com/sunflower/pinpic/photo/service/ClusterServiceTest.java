@@ -1,0 +1,152 @@
+package com.sunflower.pinpic.photo.service;
+
+import com.sunflower.pinpic.photo.dto.ClusterDto;
+import com.sunflower.pinpic.photo.entity.Cluster;
+import com.sunflower.pinpic.photo.repository.ClusterRepository;
+import com.sunflower.pinpic.user.entity.User;
+import com.sunflower.pinpic.user.repository.UserRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class ClusterServiceTest {
+
+    @Mock
+    private ClusterRepository clusterRepository;
+
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private EntityManager entityManager;
+
+    @Mock
+    private Query lockQuery;
+
+    @InjectMocks
+    private ClusterService clusterService;
+
+    private User owner;
+
+    @BeforeEach
+    void setUp() {
+        owner = User.builder()
+                .id(42L)
+                .email("owner@example.com")
+                .build();
+    }
+
+    @Test
+    void getUserClusters_usesNonDeletedQuery() {
+        Cluster active = Cluster.builder()
+                .clusterId(1L)
+                .userId(owner.getId())
+                .photoCount(3)
+                .build();
+
+        when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
+        when(clusterRepository.findByUserIdAndDeletedAtIsNull(owner.getId())).thenReturn(List.of(active));
+
+        List<ClusterDto> result = clusterService.getUserClusters(owner.getEmail());
+
+        assertEquals(1, result.size());
+        assertEquals(1L, result.get(0).getClusterId());
+        verify(clusterRepository).findByUserIdAndDeletedAtIsNull(owner.getId());
+        verify(clusterRepository, never()).findByUserId(any());
+    }
+
+    @Test
+    void deleteCluster_softDeletesAfterAcquiringAdvisoryLock() {
+        Cluster cluster = Cluster.builder()
+                .clusterId(10L)
+                .userId(owner.getId())
+                .build();
+
+        when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
+        when(clusterRepository.findById(10L)).thenReturn(Optional.of(cluster));
+        when(entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))"))
+                .thenReturn(lockQuery);
+        when(lockQuery.setParameter("lockKey", "42")).thenReturn(lockQuery);
+        when(lockQuery.getSingleResult()).thenReturn(null);
+
+        clusterService.deleteCluster(10L, owner.getEmail());
+
+        ArgumentCaptor<Cluster> captor = ArgumentCaptor.forClass(Cluster.class);
+        InOrder inOrder = inOrder(lockQuery, clusterRepository);
+        inOrder.verify(lockQuery).getSingleResult();
+        inOrder.verify(clusterRepository).save(captor.capture());
+
+        Cluster saved = captor.getValue();
+        assertNotNull(saved.getDeletedAt());
+        assertNotNull(saved.getUpdatedAt());
+        verify(clusterRepository, never()).delete(any());
+    }
+
+    @Test
+    void deleteCluster_alreadyDeleted_isNoOp() {
+        LocalDateTime deletedAt = LocalDateTime.of(2026, 1, 1, 10, 0);
+        Cluster cluster = Cluster.builder()
+                .clusterId(11L)
+                .userId(owner.getId())
+                .deletedAt(deletedAt)
+                .build();
+
+        when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
+        when(clusterRepository.findById(11L)).thenReturn(Optional.of(cluster));
+
+        clusterService.deleteCluster(11L, owner.getEmail());
+
+        assertEquals(deletedAt, cluster.getDeletedAt());
+        verifyNoInteractions(entityManager);
+        verify(clusterRepository, never()).save(any());
+        verify(clusterRepository, never()).delete(any());
+    }
+
+    @Test
+    void deleteCluster_unauthorizedUser_throwsWithoutLockOrModification() {
+        Cluster otherUsersCluster = Cluster.builder()
+                .clusterId(12L)
+                .userId(99L)
+                .build();
+
+        when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
+        when(clusterRepository.findById(12L)).thenReturn(Optional.of(otherUsersCluster));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> clusterService.deleteCluster(12L, owner.getEmail()));
+
+        assertNull(otherUsersCluster.getDeletedAt());
+        verify(entityManager, never()).createNativeQuery(anyString());
+        verify(clusterRepository, never()).save(any());
+        verify(clusterRepository, never()).delete(any());
+    }
+
+    @Test
+    void deleteCluster_notFound_throws() {
+        when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
+        when(clusterRepository.findById(999L)).thenReturn(Optional.empty());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> clusterService.deleteCluster(999L, owner.getEmail()));
+
+        verifyNoInteractions(entityManager);
+        verify(clusterRepository, never()).save(any());
+        verify(clusterRepository, never()).delete(any());
+    }
+}
