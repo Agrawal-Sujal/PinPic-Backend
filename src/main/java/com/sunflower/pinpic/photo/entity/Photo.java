@@ -36,6 +36,12 @@ public class Photo {
     @Column(length = 1024)
     private String photoUrl;
 
+    @Column(length = 1024)
+    private String previewUrl;
+
+    @Column(length = 1024)
+    private String thumbnailUrl;
+
     private LocalDateTime takenAt;
 
     private LocalDateTime uploadedAt;
@@ -66,6 +72,10 @@ public class Photo {
     private Visibility visibility = Visibility.PRIVATE;
 
     private Long size;
+
+    private Long previewSize;
+
+    private Long thumbnailSize;
 
     @Builder.Default
     @Column(nullable = false)

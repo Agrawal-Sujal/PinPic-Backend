@@ -21,6 +21,8 @@ public class PhotoDeltaDto {
     private Long clusterId;
     private String name;
     private String photoUrl;
+    private String previewUrl;
+    private String thumbnailUrl;
     private String takenAt;
     private String editedAt;
     private Location location;
@@ -32,4 +34,6 @@ public class PhotoDeltaDto {
     private String originalTakenAt;
     private Visibility visibility;
     private Long size;
+    private Long previewSize;
+    private Long thumbnailSize;
 }

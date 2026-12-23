@@ -1,0 +1,5 @@
+ALTER TABLE photos
+    ADD COLUMN IF NOT EXISTS preview_url VARCHAR(1024),
+    ADD COLUMN IF NOT EXISTS thumbnail_url VARCHAR(1024),
+    ADD COLUMN IF NOT EXISTS preview_size BIGINT,
+    ADD COLUMN IF NOT EXISTS thumbnail_size BIGINT;

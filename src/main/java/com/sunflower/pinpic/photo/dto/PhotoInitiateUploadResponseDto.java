@@ -10,4 +10,13 @@ import lombok.NoArgsConstructor;
 public class PhotoInitiateUploadResponseDto {
     private String photoUrl;
     private String presignedUrl;
+    private String previewUrl;
+    private String previewPresignedUrl;
+    private String thumbnailUrl;
+    private String thumbnailPresignedUrl;
+
+    public PhotoInitiateUploadResponseDto(String photoUrl, String presignedUrl) {
+        this.photoUrl = photoUrl;
+        this.presignedUrl = presignedUrl;
+    }
 }

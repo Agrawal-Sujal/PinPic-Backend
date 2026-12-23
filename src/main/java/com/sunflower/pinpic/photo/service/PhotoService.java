@@ -28,13 +28,31 @@ public class PhotoService {
 
     public PhotoInitiateUploadResponseDto initiateUpload(InitiateUploadRequestDto request, Long userId) {
         String uniqueId = UUID.randomUUID().toString();
-        // Create s3 object key like: userId/uniqueId_filename
-        String objectKey = userId + "/" + uniqueId + "_" + request.getName();
+        String safeName = request.getName() != null ? request.getName() : "photo";
+        String baseName = safeName.contains(".") ? safeName.substring(0, safeName.lastIndexOf('.')) : safeName;
 
-        String presignedUrl = s3Service.getUploadPresignedUrl(objectKey);
-        String photoUrl = s3Service.getPublicUrlForPhoto(objectKey);
+        // Three S3 object keys grouped under a shared UUID
+        String originalKey = userId + "/original/" + uniqueId + "_" + safeName;
+        String previewKey = userId + "/preview/" + uniqueId + "_" + baseName + ".webp";
+        String thumbnailKey = userId + "/thumbnail/" + uniqueId + "_" + baseName + ".webp";
 
-        return new PhotoInitiateUploadResponseDto(photoUrl, presignedUrl);
+        String presignedUrl = s3Service.getUploadPresignedUrl(originalKey);
+        String photoUrl = s3Service.getPublicUrlForPhoto(originalKey);
+
+        String previewPresignedUrl = s3Service.getUploadPresignedUrl(previewKey);
+        String previewUrl = s3Service.getPublicUrlForPhoto(previewKey);
+
+        String thumbnailPresignedUrl = s3Service.getUploadPresignedUrl(thumbnailKey);
+        String thumbnailUrl = s3Service.getPublicUrlForPhoto(thumbnailKey);
+
+        return new PhotoInitiateUploadResponseDto(
+                photoUrl,
+                presignedUrl,
+                previewUrl,
+                previewPresignedUrl,
+                thumbnailUrl,
+                thumbnailPresignedUrl
+        );
     }
 
     public void deletePhoto(Long photoId, String userEmail) {
