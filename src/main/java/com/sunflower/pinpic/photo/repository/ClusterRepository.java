@@ -19,10 +19,4 @@ public interface ClusterRepository extends JpaRepository<Cluster, Long> {
             @Param("userId") Long userId,
             @Param("visibilities") Collection<Visibility> visibilities
     );
-
-    List<Cluster> findByUserIdAndRevisionGreaterThanOrderByRevisionAsc(
-            Long userId,
-            Long revision,
-            org.springframework.data.domain.Pageable pageable
-    );
 }

@@ -8,11 +8,12 @@ import com.sunflower.pinpic.photo.entity.Visibility;
 import com.sunflower.pinpic.photo.repository.ClusterRepository;
 import com.sunflower.pinpic.photo.repository.PhotoRepository;
 import com.sunflower.pinpic.sync.dto.*;
+import com.sunflower.pinpic.sync.repository.SyncDeltaRepository;
+import com.sunflower.pinpic.sync.repository.SyncDeltaRepository.SyncDeltaEntry;
 import com.sunflower.pinpic.user.entity.User;
 import com.sunflower.pinpic.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,15 +24,23 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class SyncService {
 
+    static final int DEFAULT_PULL_LIMIT = 200;
+    static final int MAX_PULL_LIMIT = 500;
+
     private final UserRepository userRepository;
     private final ClusterRepository clusterRepository;
     private final PhotoRepository photoRepository;
+    private final SyncDeltaRepository syncDeltaRepository;
     private final DeviceRepository deviceRepository;
     private final jakarta.persistence.EntityManager entityManager;
 
@@ -239,17 +248,48 @@ public class SyncService {
         User user = userRepository.findByEmail(userEmail)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + userEmail));
 
-        long sinceCursor = (cursor != null) ? cursor : 0L;
-        int pageSize = (limit > 0) ? limit : 200;
+        long sinceCursor = (cursor != null && cursor > 0L) ? cursor : 0L;
+        int pageSize = (limit > 0) ? Math.min(limit, MAX_PULL_LIMIT) : DEFAULT_PULL_LIMIT;
 
-        List<Cluster> clusters = clusterRepository.findByUserIdAndRevisionGreaterThanOrderByRevisionAsc(
-                user.getId(), sinceCursor, PageRequest.of(0, pageSize));
-        List<Photo> photos = photoRepository.findByUserIdAndRevisionGreaterThanOrderByRevisionAsc(
-                user.getId(), sinceCursor, PageRequest.of(0, pageSize));
+        List<SyncDeltaEntry> fetchedEntries = syncDeltaRepository.findDeltasAfterRevision(
+                user.getId(), sinceCursor, pageSize + 1);
 
-        long maxClusterRev = clusters.stream().mapToLong(c -> c.getRevision() != null ? c.getRevision() : 0L).max().orElse(sinceCursor);
-        long maxPhotoRev = photos.stream().mapToLong(p -> p.getRevision() != null ? p.getRevision() : 0L).max().orElse(sinceCursor);
-        long nextCursor = Math.max(sinceCursor, Math.max(maxClusterRev, maxPhotoRev));
+        boolean hasMore = fetchedEntries.size() > pageSize;
+        List<SyncDeltaEntry> pageEntries = hasMore ? fetchedEntries.subList(0, pageSize) : fetchedEntries;
+
+        List<Long> clusterIds = new ArrayList<>();
+        List<Long> photoIds = new ArrayList<>();
+        for (SyncDeltaEntry entry : pageEntries) {
+            if (SyncDeltaRepository.ENTITY_CLUSTER.equals(entry.entityType())) {
+                clusterIds.add(entry.entityId());
+            } else if (SyncDeltaRepository.ENTITY_PHOTO.equals(entry.entityType())) {
+                photoIds.add(entry.entityId());
+            }
+        }
+
+        List<Cluster> clusters = List.of();
+        if (!clusterIds.isEmpty()) {
+            Map<Long, Cluster> clustersById = clusterRepository.findAllById(clusterIds).stream()
+                    .collect(Collectors.toMap(Cluster::getClusterId, Function.identity()));
+            clusters = clusterIds.stream()
+                    .map(clustersById::get)
+                    .filter(Objects::nonNull)
+                    .toList();
+        }
+
+        List<Photo> photos = List.of();
+        if (!photoIds.isEmpty()) {
+            Map<Long, Photo> photosById = photoRepository.findAllById(photoIds).stream()
+                    .collect(Collectors.toMap(Photo::getPhotoId, Function.identity()));
+            photos = photoIds.stream()
+                    .map(photosById::get)
+                    .filter(Objects::nonNull)
+                    .toList();
+        }
+
+        long nextCursor = pageEntries.isEmpty()
+                ? sinceCursor
+                : Math.max(sinceCursor, pageEntries.get(pageEntries.size() - 1).revision());
 
         List<ClusterDeltaDto> clusterDtos = clusters.stream().map(c -> {
             boolean isEcho = requestingDeviceId != null && requestingDeviceId.equals(c.getLastModifiedDeviceId());
@@ -316,8 +356,6 @@ public class SyncService {
                     .thumbnailSize(p.getThumbnailSize())
                     .build();
         }).toList();
-
-        boolean hasMore = clusters.size() == pageSize || photos.size() == pageSize;
 
         return DeltaSyncPullResponseDto.builder()
                 .clusters(clusterDtos)
