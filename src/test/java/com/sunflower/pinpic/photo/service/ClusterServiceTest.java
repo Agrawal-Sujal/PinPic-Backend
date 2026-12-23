@@ -149,4 +149,82 @@ class ClusterServiceTest {
         verify(clusterRepository, never()).save(any());
         verify(clusterRepository, never()).delete(any());
     }
+
+    @Test
+    void saveOrUpdateCluster_create_acquiresAdvisoryLockBeforeSave() {
+        ClusterDto dto = ClusterDto.builder()
+                .photoCount(2)
+                .publicPhotoCount(2)
+                .privatePhotoCount(0)
+                .build();
+
+        when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
+        when(entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))"))
+                .thenReturn(lockQuery);
+        when(lockQuery.setParameter("lockKey", "42")).thenReturn(lockQuery);
+        when(lockQuery.getSingleResult()).thenReturn(null);
+        when(clusterRepository.save(any(Cluster.class))).thenAnswer(inv -> {
+            Cluster c = inv.getArgument(0);
+            c.setClusterId(100L);
+            return c;
+        });
+
+        ClusterDto result = clusterService.saveOrUpdateCluster(dto, owner.getEmail());
+
+        assertEquals(100L, result.getClusterId());
+        InOrder inOrder = inOrder(lockQuery, clusterRepository);
+        inOrder.verify(lockQuery).getSingleResult();
+        inOrder.verify(clusterRepository).save(any(Cluster.class));
+    }
+
+    @Test
+    void saveOrUpdateCluster_update_acquiresAdvisoryLockBeforeSave() {
+        Cluster existing = Cluster.builder()
+                .clusterId(20L)
+                .userId(owner.getId())
+                .photoCount(1)
+                .build();
+        ClusterDto dto = ClusterDto.builder()
+                .clusterId(20L)
+                .photoCount(5)
+                .publicPhotoCount(3)
+                .privatePhotoCount(2)
+                .build();
+
+        when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
+        when(clusterRepository.findById(20L)).thenReturn(Optional.of(existing));
+        when(entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))"))
+                .thenReturn(lockQuery);
+        when(lockQuery.setParameter("lockKey", "42")).thenReturn(lockQuery);
+        when(lockQuery.getSingleResult()).thenReturn(null);
+        when(clusterRepository.save(any(Cluster.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ClusterDto result = clusterService.saveOrUpdateCluster(dto, owner.getEmail());
+
+        assertEquals(5, result.getPhotoCount());
+        InOrder inOrder = inOrder(lockQuery, clusterRepository);
+        inOrder.verify(lockQuery).getSingleResult();
+        inOrder.verify(clusterRepository).save(existing);
+    }
+
+    @Test
+    void saveOrUpdateCluster_unauthorizedUpdate_throwsWithoutLock() {
+        Cluster other = Cluster.builder()
+                .clusterId(21L)
+                .userId(99L)
+                .build();
+        ClusterDto dto = ClusterDto.builder()
+                .clusterId(21L)
+                .photoCount(5)
+                .build();
+
+        when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
+        when(clusterRepository.findById(21L)).thenReturn(Optional.of(other));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> clusterService.saveOrUpdateCluster(dto, owner.getEmail()));
+
+        verifyNoInteractions(entityManager);
+        verify(clusterRepository, never()).save(any());
+    }
 }

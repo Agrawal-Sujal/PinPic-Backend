@@ -22,6 +22,7 @@ public class ClusterService {
     private final UserRepository userRepository;
     private final EntityManager entityManager;
 
+    @Transactional
     public ClusterDto saveOrUpdateCluster(ClusterDto dto, String userEmail) {
         User user = userRepository.findByEmail(userEmail)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + userEmail));
@@ -35,6 +36,7 @@ public class ClusterService {
                 if (!user.getId().equals(cluster.getUserId())) {
                     throw new IllegalArgumentException("Unauthorized to modify this cluster");
                 }
+                acquireUserSyncLock(user.getId());
                 cluster.setLocation(dto.getLocation());
                 cluster.setThumbnailPhotoId(dto.getThumbnailPhotoId());
                 cluster.setPhotoCount(dto.getPhotoCount() != null ? dto.getPhotoCount() : cluster.getPhotoCount());
@@ -49,6 +51,8 @@ public class ClusterService {
                 return mapToDto(clusterRepository.save(cluster));
             }
         }
+
+        acquireUserSyncLock(user.getId());
 
         cluster = Cluster.builder()
                 .userId(user.getId())
@@ -95,14 +99,18 @@ public class ClusterService {
             return;
         }
 
-        entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))")
-                .setParameter("lockKey", String.valueOf(user.getId()))
-                .getSingleResult();
+        acquireUserSyncLock(user.getId());
 
         LocalDateTime now = LocalDateTime.now();
         cluster.setDeletedAt(now);
         cluster.setUpdatedAt(now);
         clusterRepository.save(cluster);
+    }
+
+    private void acquireUserSyncLock(Long userId) {
+        entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))")
+                .setParameter("lockKey", String.valueOf(userId))
+                .getSingleResult();
     }
 
     private ClusterDto mapToDto(Cluster cluster) {

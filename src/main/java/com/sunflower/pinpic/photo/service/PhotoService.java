@@ -7,8 +7,10 @@ import com.sunflower.pinpic.photo.repository.PhotoRepository;
 import com.sunflower.pinpic.storage.S3Service;
 import com.sunflower.pinpic.user.entity.User;
 import com.sunflower.pinpic.user.repository.UserRepository;
+import jakarta.persistence.EntityManager;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -25,6 +27,9 @@ public class PhotoService {
 
     @Autowired
     private S3Service s3Service;
+
+    @Autowired
+    private EntityManager entityManager;
 
     public PhotoInitiateUploadResponseDto initiateUpload(InitiateUploadRequestDto request, Long userId) {
         String uniqueId = UUID.randomUUID().toString();
@@ -55,6 +60,7 @@ public class PhotoService {
         );
     }
 
+    @Transactional
     public void deletePhoto(Long photoId, String userEmail) {
         User user = userRepository.findByEmail(userEmail)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + userEmail));
@@ -66,12 +72,15 @@ public class PhotoService {
             throw new IllegalArgumentException("Unauthorized to delete this photo");
         }
 
+        acquireUserSyncLock(user.getId());
+
         LocalDateTime now = LocalDateTime.now();
         photo.setDeletedAt(now);
         photo.setEditedAt(now);
         photoRepository.save(photo);
     }
 
+    @Transactional
     public void deletePhotos(List<Long> photoIds, String userEmail) {
         if (photoIds == null || photoIds.isEmpty()) return;
 
@@ -79,6 +88,8 @@ public class PhotoService {
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + userEmail));
 
         List<Photo> photos = photoRepository.findAllById(photoIds);
+        acquireUserSyncLock(user.getId());
+
         LocalDateTime now = LocalDateTime.now();
         for (Photo photo : photos) {
             if (user.getId().equals(photo.getUserId())) {
@@ -87,5 +98,11 @@ public class PhotoService {
             }
         }
         photoRepository.saveAll(photos);
+    }
+
+    private void acquireUserSyncLock(Long userId) {
+        entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))")
+                .setParameter("lockKey", String.valueOf(userId))
+                .getSingleResult();
     }
 }
