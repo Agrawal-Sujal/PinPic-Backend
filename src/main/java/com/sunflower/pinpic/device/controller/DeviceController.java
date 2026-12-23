@@ -4,6 +4,7 @@ import com.sunflower.pinpic.device.dto.DeviceRegistrationRequestDto;
 import com.sunflower.pinpic.device.dto.DeviceResponseDto;
 import com.sunflower.pinpic.device.service.DeviceService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,13 +22,18 @@ public class DeviceController {
             @RequestBody DeviceRegistrationRequestDto request,
             Principal principal
     ) {
-        String userEmail = principal != null ? principal.getName() : null;
-        DeviceResponseDto response = deviceService.registerOrGetDevice(request, userEmail);
+        if (principal == null || principal.getName() == null || principal.getName().isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        DeviceResponseDto response = deviceService.registerOrGetDevice(request, principal.getName());
         return ResponseEntity.ok(response);
     }
 
     @GetMapping("/{deviceId}")
-    public ResponseEntity<DeviceResponseDto> getDevice(@PathVariable Long deviceId) {
-        return ResponseEntity.ok(deviceService.getDeviceById(deviceId));
+    public ResponseEntity<DeviceResponseDto> getDevice(@PathVariable Long deviceId, Principal principal) {
+        if (principal == null || principal.getName() == null || principal.getName().isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.ok(deviceService.getDeviceById(deviceId, principal.getName()));
     }
 }
