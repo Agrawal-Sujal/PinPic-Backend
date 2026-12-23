@@ -2,7 +2,9 @@ package com.sunflower.pinpic.photo.service;
 
 import com.sunflower.pinpic.photo.dto.ClusterDto;
 import com.sunflower.pinpic.photo.entity.Cluster;
+import com.sunflower.pinpic.photo.entity.Photo;
 import com.sunflower.pinpic.photo.repository.ClusterRepository;
+import com.sunflower.pinpic.photo.repository.PhotoRepository;
 import com.sunflower.pinpic.user.entity.User;
 import com.sunflower.pinpic.user.repository.UserRepository;
 import jakarta.persistence.EntityManager;
@@ -19,6 +21,7 @@ import java.util.stream.Collectors;
 public class ClusterService {
 
     private final ClusterRepository clusterRepository;
+    private final PhotoRepository photoRepository;
     private final UserRepository userRepository;
     private final EntityManager entityManager;
 
@@ -36,6 +39,9 @@ public class ClusterService {
                 if (!user.getId().equals(cluster.getUserId())) {
                     throw new IllegalArgumentException("Unauthorized to modify this cluster");
                 }
+                if (dto.getThumbnailPhotoId() != null) {
+                    validateThumbnailPhotoOwnership(dto.getThumbnailPhotoId(), user.getId());
+                }
                 acquireUserSyncLock(user.getId());
                 cluster.setLocation(dto.getLocation());
                 cluster.setThumbnailPhotoId(dto.getThumbnailPhotoId());
@@ -50,6 +56,10 @@ public class ClusterService {
                 cluster.setUpdatedAt(now);
                 return mapToDto(clusterRepository.save(cluster));
             }
+        }
+
+        if (dto.getThumbnailPhotoId() != null) {
+            validateThumbnailPhotoOwnership(dto.getThumbnailPhotoId(), user.getId());
         }
 
         acquireUserSyncLock(user.getId());
@@ -105,6 +115,14 @@ public class ClusterService {
         cluster.setDeletedAt(now);
         cluster.setUpdatedAt(now);
         clusterRepository.save(cluster);
+    }
+
+    private void validateThumbnailPhotoOwnership(Long thumbnailPhotoId, Long userId) {
+        Photo thumb = photoRepository.findById(thumbnailPhotoId)
+                .orElseThrow(() -> new IllegalArgumentException("Thumbnail photo not found: " + thumbnailPhotoId));
+        if (!userId.equals(thumb.getUserId())) {
+            throw new IllegalArgumentException("Unauthorized to use thumbnail photo: " + thumbnailPhotoId);
+        }
     }
 
     private void acquireUserSyncLock(Long userId) {

@@ -1,0 +1,195 @@
+package com.sunflower.pinpic.user.service.impl;
+
+import com.sunflower.pinpic.photo.dto.UserClusterResponseDto;
+import com.sunflower.pinpic.photo.entity.Cluster;
+import com.sunflower.pinpic.photo.entity.Location;
+import com.sunflower.pinpic.photo.entity.Photo;
+import com.sunflower.pinpic.photo.entity.Visibility;
+import com.sunflower.pinpic.photo.repository.ClusterRepository;
+import com.sunflower.pinpic.photo.repository.PhotoRepository;
+import com.sunflower.pinpic.storage.S3Service;
+import com.sunflower.pinpic.user.dto.UserProfileResponseDto;
+import com.sunflower.pinpic.user.entity.Follower;
+import com.sunflower.pinpic.user.entity.User;
+import com.sunflower.pinpic.user.repository.FollowerRepository;
+import com.sunflower.pinpic.user.repository.UserRepository;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageRequest;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class UserServiceImplTest {
+
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private FollowerRepository followerRepository;
+
+    @Mock
+    private S3Service s3Service;
+
+    @Mock
+    private PhotoRepository photoRepository;
+
+    @Mock
+    private ClusterRepository clusterRepository;
+
+    @InjectMocks
+    private UserServiceImpl userService;
+
+    private final User viewer = User.builder()
+            .id(1L)
+            .email("viewer@example.com")
+            .mobileNumber("1111111111")
+            .username("viewer")
+            .name("Viewer")
+            .build();
+
+    private final User other = User.builder()
+            .id(2L)
+            .email("other@example.com")
+            .mobileNumber("2222222222")
+            .username("other")
+            .name("Other")
+            .build();
+
+    @Test
+    void getProfile_includesPrivateFieldsForSelf() {
+        when(userRepository.findByEmail("viewer@example.com")).thenReturn(Optional.of(viewer));
+
+        UserProfileResponseDto dto = userService.getProfile("viewer@example.com");
+
+        assertEquals("viewer@example.com", dto.getEmail());
+        assertEquals("1111111111", dto.getMobileNumber());
+    }
+
+    @Test
+    void getUserProfileById_omitsPrivateFieldsForOtherUser() {
+        when(userRepository.findById(2L)).thenReturn(Optional.of(other));
+        when(userRepository.findByEmail("viewer@example.com")).thenReturn(Optional.of(viewer));
+        when(followerRepository.existsByFollowerIdAndFollowingId(1L, 2L)).thenReturn(false);
+
+        UserProfileResponseDto dto = userService.getUserProfileById("viewer@example.com", 2L);
+
+        assertNull(dto.getEmail());
+        assertNull(dto.getMobileNumber());
+        assertEquals("other", dto.getUsername());
+    }
+
+    @Test
+    void getUserProfileById_includesPrivateFieldsForSelf() {
+        when(userRepository.findById(1L)).thenReturn(Optional.of(viewer));
+        when(userRepository.findByEmail("viewer@example.com")).thenReturn(Optional.of(viewer));
+        when(followerRepository.existsByFollowerIdAndFollowingId(1L, 1L)).thenReturn(false);
+
+        UserProfileResponseDto dto = userService.getUserProfileById("viewer@example.com", 1L);
+
+        assertEquals("viewer@example.com", dto.getEmail());
+        assertEquals("1111111111", dto.getMobileNumber());
+    }
+
+    @Test
+    void searchUsers_escapesWildcardsAndOmitsPrivateFields() {
+        when(userRepository.findByEmail("viewer@example.com")).thenReturn(Optional.of(viewer));
+        when(userRepository.searchUsers(eq("100\\%\\_user\\\\"), eq(1L), eq(PageRequest.of(0, 50))))
+                .thenReturn(List.of(other));
+        when(followerRepository.existsByFollowerIdAndFollowingId(1L, 2L)).thenReturn(false);
+
+        List<UserProfileResponseDto> results = userService.searchUsers("viewer@example.com", "100%_user\\");
+
+        assertEquals(1, results.size());
+        assertNull(results.get(0).getEmail());
+        assertNull(results.get(0).getMobileNumber());
+        assertEquals("other", results.get(0).getUsername());
+    }
+
+    @Test
+    void getFollowers_omitsPrivateFieldsForOtherUsersOnly() {
+        when(followerRepository.findAllByFollowingId(99L))
+                .thenReturn(List.of(
+                        Follower.builder().followerId(1L).followingId(99L).build(),
+                        Follower.builder().followerId(2L).followingId(99L).build()
+                ));
+        when(userRepository.findByEmail("viewer@example.com")).thenReturn(Optional.of(viewer));
+        when(followerRepository.findAllByFollowerId(1L)).thenReturn(List.of());
+        when(userRepository.findByIdIn(List.of(1L, 2L))).thenReturn(List.of(viewer, other));
+
+        List<UserProfileResponseDto> followers = userService.getFollowers("viewer@example.com", 99L);
+
+        assertEquals(2, followers.size());
+        assertEquals("viewer@example.com", followers.get(0).getEmail());
+        assertEquals("1111111111", followers.get(0).getMobileNumber());
+        assertNull(followers.get(1).getEmail());
+        assertNull(followers.get(1).getMobileNumber());
+    }
+
+    @Test
+    void getUserClusters_filtersCrossTenantPhotosAndPrivateOrForeignThumbnail() {
+        Location loc = Location.builder().latitude(12.0).longitude(77.0).build();
+        Cluster cluster = Cluster.builder()
+                .clusterId(10L)
+                .userId(2L)
+                .location(loc)
+                .visibility(Visibility.PUBLIC)
+                .thumbnailPhotoId(999L)
+                .build();
+
+        Photo validPublicPhoto = Photo.builder()
+                .photoId(101L)
+                .userId(2L)
+                .clusterId(10L)
+                .location(loc)
+                .visibility(Visibility.PUBLIC)
+                .thumbnailUrl("https://cdn/public-thumb.webp")
+                .takenAt(LocalDateTime.of(2026, 1, 1, 12, 0))
+                .build();
+
+        Photo injectedOtherUsersPhoto = Photo.builder()
+                .photoId(102L)
+                .userId(1L)
+                .clusterId(10L)
+                .location(loc)
+                .visibility(Visibility.PUBLIC)
+                .thumbnailUrl("https://cdn/injected-thumb.webp")
+                .build();
+
+        Photo privateThumb = Photo.builder()
+                .photoId(999L)
+                .userId(2L)
+                .clusterId(10L)
+                .visibility(Visibility.PRIVATE)
+                .thumbnailUrl("https://cdn/private-thumb.webp")
+                .build();
+
+        when(userRepository.findByEmail("viewer@example.com")).thenReturn(Optional.of(viewer));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(other));
+        when(clusterRepository.findVisibleClustersForUser(2L, List.of(Visibility.PUBLIC)))
+                .thenReturn(List.of(cluster));
+        when(photoRepository.findByClusterId(10L))
+                .thenReturn(List.of(validPublicPhoto, injectedOtherUsersPhoto));
+        when(photoRepository.findById(999L)).thenReturn(Optional.of(privateThumb));
+        when(photoRepository.findVisiblePhotosForUser(2L, List.of(Visibility.PUBLIC)))
+                .thenReturn(List.of(validPublicPhoto));
+
+        List<UserClusterResponseDto> clusters = userService.getUserClusters("viewer@example.com", 2L);
+
+        assertEquals(1, clusters.size());
+        UserClusterResponseDto dto = clusters.get(0);
+        assertEquals(1, dto.getPhotos().size());
+        assertEquals(101L, dto.getPhotos().get(0).getPhotoId());
+        assertEquals(101L, dto.getThumbnailPhotoId());
+        assertEquals("https://cdn/public-thumb.webp", dto.getThumbnailUrl());
+    }
+}

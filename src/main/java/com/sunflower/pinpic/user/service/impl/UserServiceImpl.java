@@ -18,6 +18,7 @@ import com.sunflower.pinpic.user.repository.FollowerRepository;
 import com.sunflower.pinpic.user.repository.UserRepository;
 import com.sunflower.pinpic.user.service.UserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -51,7 +52,7 @@ public class UserServiceImpl implements UserService {
     public UserProfileResponseDto getProfile(String email) {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
-        return mapToDto(user);
+        return mapToDto(user, true);
     }
 
     @Override
@@ -65,7 +66,6 @@ public class UserServiceImpl implements UserService {
         user.setPictureUrl(requestDto.getPictureUrl());
         
         userRepository.save(user);
-        mapToDto(user);
     }
 
     @Override
@@ -146,20 +146,24 @@ public class UserServiceImpl implements UserService {
             return Collections.emptyList();
         }
 
+        Long currentUserId = null;
         Set<Long> currentUserFollowingIds = Collections.emptySet();
         if (email != null) {
             User currentUser = userRepository.findByEmail(email).orElse(null);
             if (currentUser != null) {
+                currentUserId = currentUser.getId();
                 currentUserFollowingIds = followerRepository.findAllByFollowerId(currentUser.getId()).stream()
                         .map(Follower::getFollowingId)
                         .collect(Collectors.toSet());
             }
         }
 
+        final Long viewerId = currentUserId;
         final Set<Long> followingSet = currentUserFollowingIds;
         return userRepository.findByIdIn(userIds).stream()
                 .map(user -> {
-                    UserProfileResponseDto dto = mapToDto(user);
+                    boolean isSelf = viewerId != null && viewerId.equals(user.getId());
+                    UserProfileResponseDto dto = mapToDto(user, isSelf);
                     dto.setIsFollowing(followingSet.contains(user.getId()));
                     return dto;
                 })
@@ -174,10 +178,11 @@ public class UserServiceImpl implements UserService {
         User currentUser = (email != null) ? userRepository.findByEmail(email).orElse(null) : null;
         Long currentUserId = (currentUser != null) ? currentUser.getId() : null;
 
-        List<User> users = userRepository.searchUsers(query.trim(), currentUserId);
+        String escapedQuery = escapeLikePattern(query.trim());
+        List<User> users = userRepository.searchUsers(escapedQuery, currentUserId, PageRequest.of(0, 50));
 
         return users.stream().map(user -> {
-            UserProfileResponseDto dto = mapToDto(user);
+            UserProfileResponseDto dto = mapToDto(user, false);
             if (currentUser != null) {
                 dto.setIsFollowing(followerRepository.existsByFollowerIdAndFollowingId(currentUser.getId(), user.getId()));
             } else {
@@ -191,12 +196,11 @@ public class UserServiceImpl implements UserService {
     public UserProfileResponseDto getUserProfileById(String email, Long userId) {
         User targetUser = userRepository.findById(userId)
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
-        UserProfileResponseDto dto = mapToDto(targetUser);
-        if (email != null) {
-            User currentUser = userRepository.findByEmail(email).orElse(null);
-            if (currentUser != null) {
-                dto.setIsFollowing(followerRepository.existsByFollowerIdAndFollowingId(currentUser.getId(), targetUser.getId()));
-            }
+        User currentUser = (email != null) ? userRepository.findByEmail(email).orElse(null) : null;
+        boolean isSelf = currentUser != null && currentUser.getId().equals(targetUser.getId());
+        UserProfileResponseDto dto = mapToDto(targetUser, isSelf);
+        if (currentUser != null) {
+            dto.setIsFollowing(followerRepository.existsByFollowerIdAndFollowingId(currentUser.getId(), targetUser.getId()));
         }
         return dto;
     }
@@ -272,6 +276,7 @@ public class UserServiceImpl implements UserService {
 
             List<Photo> clusterPhotos = photoRepository.findByClusterId(cluster.getClusterId());
             List<Photo> visiblePhotos = clusterPhotos.stream()
+                    .filter(p -> userId.equals(p.getUserId()))
                     .filter(p -> p.getDeletedAt() == null)
                     .filter(p -> p.getVisibility() != null && allowedVisibilities.contains(p.getVisibility()))
                     .sorted((p1, p2) -> {
@@ -303,14 +308,21 @@ public class UserServiceImpl implements UserService {
                             .build()
             ).collect(Collectors.toList());
 
+            Long thumbnailPhotoId = null;
             String thumbnailUrl = null;
             if (cluster.getThumbnailPhotoId() != null) {
                 Photo thumb = photoRepository.findById(cluster.getThumbnailPhotoId()).orElse(null);
-                if (thumb != null) {
+                if (thumb != null
+                        && userId.equals(thumb.getUserId())
+                        && thumb.getDeletedAt() == null
+                        && thumb.getVisibility() != null
+                        && allowedVisibilities.contains(thumb.getVisibility())) {
+                    thumbnailPhotoId = thumb.getPhotoId();
                     thumbnailUrl = thumb.getThumbnailUrl();
                 }
             }
             if (thumbnailUrl == null && !photoDtos.isEmpty()) {
+                thumbnailPhotoId = photoDtos.get(0).getPhotoId();
                 thumbnailUrl = photoDtos.get(0).getThumbnailUrl();
             }
 
@@ -318,7 +330,7 @@ public class UserServiceImpl implements UserService {
                     .clusterId(String.valueOf(cluster.getClusterId()))
                     .userId(cluster.getUserId())
                     .location(cluster.getLocation())
-                    .thumbnailPhotoId(cluster.getThumbnailPhotoId())
+                    .thumbnailPhotoId(thumbnailPhotoId)
                     .thumbnailUrl(thumbnailUrl)
                     .photoCount(photoDtos.size())
                     .visibility(cluster.getVisibility() != null ? cluster.getVisibility() : cluster.calculateVisibility())
@@ -382,13 +394,20 @@ public class UserServiceImpl implements UserService {
         return new ProfilePhotoConfirmResponseDto(publicUrl);
     }
 
-    private UserProfileResponseDto mapToDto(User user) {
+    private String escapeLikePattern(String input) {
+        return input
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+    }
+
+    private UserProfileResponseDto mapToDto(User user, boolean includePrivateFields) {
         return UserProfileResponseDto.builder()
                 .id(user.getId())
-                .email(user.getEmail())
+                .email(includePrivateFields ? user.getEmail() : null)
                 .username(user.getUsername())
                 .name(user.getName())
-                .mobileNumber(user.getMobileNumber())
+                .mobileNumber(includePrivateFields ? user.getMobileNumber() : null)
                 .locale(user.getLocale())
                 .pictureUrl(user.getPictureUrl())
                 .followerCount(user.getFollowerCount())

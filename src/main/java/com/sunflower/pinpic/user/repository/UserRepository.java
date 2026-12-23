@@ -1,6 +1,7 @@
 package com.sunflower.pinpic.user.repository;
 
 import com.sunflower.pinpic.user.entity.User;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -15,6 +16,6 @@ public interface UserRepository extends JpaRepository<User, Long> {
     boolean existsByUsername(String username);
     List<User> findByIdIn(List<Long> ids);
 
-    @Query("SELECT u FROM User u WHERE (:currentUserId IS NULL OR u.id != :currentUserId) AND ((u.name IS NOT NULL AND LOWER(u.name) LIKE LOWER(CONCAT('%', :query, '%'))) OR (u.username IS NOT NULL AND LOWER(u.username) LIKE LOWER(CONCAT('%', :query, '%'))))")
-    List<User> searchUsers(@Param("query") String query, @Param("currentUserId") Long currentUserId);
+    @Query("SELECT u FROM User u WHERE (:currentUserId IS NULL OR u.id != :currentUserId) AND ((u.name IS NOT NULL AND LOWER(u.name) LIKE LOWER(CONCAT('%', :query, '%')) ESCAPE '\\') OR (u.username IS NOT NULL AND LOWER(u.username) LIKE LOWER(CONCAT('%', :query, '%')) ESCAPE '\\'))")
+    List<User> searchUsers(@Param("query") String query, @Param("currentUserId") Long currentUserId, Pageable pageable);
 }
