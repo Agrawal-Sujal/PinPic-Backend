@@ -17,6 +17,8 @@ public class PhotoSyncDto {
     private Long globalClusterId;
     private String name;
     private String photoUrl;
+    private String previewUrl;
+    private String thumbnailUrl;
     private String takenAt;
     private String editedAt;
     private Location location;
@@ -30,6 +32,8 @@ public class PhotoSyncDto {
     private Boolean clearCluster;
     private Visibility visibility;
     private Long size;
+    private Long previewSize;
+    private Long thumbnailSize;
     private Boolean isDeleted;
     private Long revision;
 }

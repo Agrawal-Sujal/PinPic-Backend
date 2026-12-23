@@ -10,4 +10,8 @@ import lombok.NoArgsConstructor;
 public class PhotoInitiateUploadResponseDto {
     private String photoUrl;
     private String presignedUrl;
+    private String previewUrl;
+    private String previewPresignedUrl;
+    private String thumbnailUrl;
+    private String thumbnailPresignedUrl;
 }

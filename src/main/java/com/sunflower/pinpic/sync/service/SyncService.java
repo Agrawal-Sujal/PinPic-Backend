@@ -147,6 +147,8 @@ public class SyncService {
                         photo.setClusterId(dto.getGlobalClusterId());
                     }
                     if (dto.getPhotoUrl() != null) photo.setPhotoUrl(dto.getPhotoUrl());
+                    if (dto.getPreviewUrl() != null) photo.setPreviewUrl(dto.getPreviewUrl());
+                    if (dto.getThumbnailUrl() != null) photo.setThumbnailUrl(dto.getThumbnailUrl());
 
                     // Handle location updates and preserve original location on first edit
                     if (Boolean.TRUE.equals(dto.getClearLocation())) {
@@ -189,6 +191,8 @@ public class SyncService {
 
                     if (dto.getVisibility() != null) photo.setVisibility(dto.getVisibility());
                     if (dto.getSize() != null) photo.setSize(dto.getSize());
+                    if (dto.getPreviewSize() != null) photo.setPreviewSize(dto.getPreviewSize());
+                    if (dto.getThumbnailSize() != null) photo.setThumbnailSize(dto.getThumbnailSize());
 
                     // Handle takenAt updates and preserve original takenAt on first edit
                     if (dto.getTakenAt() != null) {
@@ -295,6 +299,8 @@ public class SyncService {
                     .clusterId(p.getClusterId())
                     .name(p.getName())
                     .photoUrl(isDeleted ? null : p.getPhotoUrl())
+                    .previewUrl(isDeleted ? null : p.getPreviewUrl())
+                    .thumbnailUrl(isDeleted ? null : p.getThumbnailUrl())
                     .takenAt(p.getTakenAt() != null ? p.getTakenAt().toString() : null)
                     .editedAt(p.getEditedAt() != null ? p.getEditedAt().toString() : null)
                     .location(p.getLocation())
@@ -306,6 +312,8 @@ public class SyncService {
                     .originalTakenAt(p.getOriginalTakenAt() != null ? p.getOriginalTakenAt().toString() : null)
                     .visibility(p.getVisibility())
                     .size(p.getSize())
+                    .previewSize(p.getPreviewSize())
+                    .thumbnailSize(p.getThumbnailSize())
                     .build();
         }).toList();
 

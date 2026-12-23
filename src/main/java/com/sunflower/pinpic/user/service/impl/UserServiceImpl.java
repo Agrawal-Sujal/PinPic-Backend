@@ -235,6 +235,8 @@ public class UserServiceImpl implements UserService {
                 .location(photo.getLocation())
                 .name(photo.getName())
                 .photoUrl(photo.getPhotoUrl())
+                .previewUrl(photo.getPreviewUrl())
+                .thumbnailUrl(photo.getThumbnailUrl())
                 .visibility(photo.getVisibility() != null ? photo.getVisibility().name() : null)
                 .takenAt(photo.getTakenAt() != null ? photo.getTakenAt().toString() : null)
                 .isLocationEdited(Boolean.TRUE.equals(photo.getIsLocationEdited()))
@@ -294,6 +296,8 @@ public class UserServiceImpl implements UserService {
                             .location(photo.getLocation() != null ? photo.getLocation() : cluster.getLocation())
                             .name(photo.getName())
                             .photoUrl(photo.getPhotoUrl())
+                            .previewUrl(photo.getPreviewUrl())
+                            .thumbnailUrl(photo.getThumbnailUrl())
                             .visibility(photo.getVisibility() != null ? photo.getVisibility().name() : null)
                             .takenAt(photo.getTakenAt() != null ? photo.getTakenAt().toString() : null)
                             .build()
@@ -303,11 +307,11 @@ public class UserServiceImpl implements UserService {
             if (cluster.getThumbnailPhotoId() != null) {
                 Photo thumb = photoRepository.findById(cluster.getThumbnailPhotoId()).orElse(null);
                 if (thumb != null) {
-                    thumbnailUrl = thumb.getPhotoUrl();
+                    thumbnailUrl = thumb.getThumbnailUrl();
                 }
             }
             if (thumbnailUrl == null && !photoDtos.isEmpty()) {
-                thumbnailUrl = photoDtos.get(0).getPhotoUrl();
+                thumbnailUrl = photoDtos.get(0).getThumbnailUrl();
             }
 
             result.add(UserClusterResponseDto.builder()
@@ -334,6 +338,8 @@ public class UserServiceImpl implements UserService {
                             .location(p.getLocation())
                             .name(p.getName())
                             .photoUrl(p.getPhotoUrl())
+                            .previewUrl(p.getPreviewUrl())
+                            .thumbnailUrl(p.getThumbnailUrl())
                             .visibility(p.getVisibility() != null ? p.getVisibility().name() : null)
                             .takenAt(p.getTakenAt() != null ? p.getTakenAt().toString() : null)
                             .build();
@@ -343,7 +349,7 @@ public class UserServiceImpl implements UserService {
                             .userId(p.getUserId())
                             .location(p.getLocation())
                             .thumbnailPhotoId(p.getPhotoId())
-                            .thumbnailUrl(p.getPhotoUrl())
+                            .thumbnailUrl(p.getThumbnailUrl())
                             .photoCount(1)
                             .visibility(p.getVisibility())
                             .photos(java.util.Collections.singletonList(photoDto))
