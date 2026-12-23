@@ -14,9 +14,4 @@ public class PhotoInitiateUploadResponseDto {
     private String previewPresignedUrl;
     private String thumbnailUrl;
     private String thumbnailPresignedUrl;
-
-    public PhotoInitiateUploadResponseDto(String photoUrl, String presignedUrl) {
-        this.photoUrl = photoUrl;
-        this.presignedUrl = presignedUrl;
-    }
 }

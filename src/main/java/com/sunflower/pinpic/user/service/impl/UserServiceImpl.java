@@ -307,12 +307,11 @@ public class UserServiceImpl implements UserService {
             if (cluster.getThumbnailPhotoId() != null) {
                 Photo thumb = photoRepository.findById(cluster.getThumbnailPhotoId()).orElse(null);
                 if (thumb != null) {
-                    thumbnailUrl = firstNonNull(thumb.getThumbnailUrl(), thumb.getPreviewUrl(), thumb.getPhotoUrl());
+                    thumbnailUrl = thumb.getThumbnailUrl();
                 }
             }
             if (thumbnailUrl == null && !photoDtos.isEmpty()) {
-                UserPhotoResponseDto first = photoDtos.get(0);
-                thumbnailUrl = firstNonNull(first.getThumbnailUrl(), first.getPreviewUrl(), first.getPhotoUrl());
+                thumbnailUrl = photoDtos.get(0).getThumbnailUrl();
             }
 
             result.add(UserClusterResponseDto.builder()
@@ -350,7 +349,7 @@ public class UserServiceImpl implements UserService {
                             .userId(p.getUserId())
                             .location(p.getLocation())
                             .thumbnailPhotoId(p.getPhotoId())
-                            .thumbnailUrl(firstNonNull(p.getThumbnailUrl(), p.getPreviewUrl(), p.getPhotoUrl()))
+                            .thumbnailUrl(p.getThumbnailUrl())
                             .photoCount(1)
                             .visibility(p.getVisibility())
                             .photos(java.util.Collections.singletonList(photoDto))
@@ -381,15 +380,6 @@ public class UserServiceImpl implements UserService {
         String publicUrl = s3Service.getPublicUrlForProfile(s3Key);
         
         return new ProfilePhotoConfirmResponseDto(publicUrl);
-    }
-
-    private String firstNonNull(String... values) {
-        for (String v : values) {
-            if (v != null && !v.isBlank()) {
-                return v;
-            }
-        }
-        return null;
     }
 
     private UserProfileResponseDto mapToDto(User user) {
