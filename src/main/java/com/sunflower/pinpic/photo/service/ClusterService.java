@@ -5,8 +5,10 @@ import com.sunflower.pinpic.photo.entity.Cluster;
 import com.sunflower.pinpic.photo.repository.ClusterRepository;
 import com.sunflower.pinpic.user.entity.User;
 import com.sunflower.pinpic.user.repository.UserRepository;
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -18,6 +20,7 @@ public class ClusterService {
 
     private final ClusterRepository clusterRepository;
     private final UserRepository userRepository;
+    private final EntityManager entityManager;
 
     public ClusterDto saveOrUpdateCluster(ClusterDto dto, String userEmail) {
         User user = userRepository.findByEmail(userEmail)
@@ -70,12 +73,13 @@ public class ClusterService {
         User user = userRepository.findByEmail(userEmail)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + userEmail));
 
-        return clusterRepository.findByUserId(user.getId())
+        return clusterRepository.findByUserIdAndDeletedAtIsNull(user.getId())
                 .stream()
                 .map(this::mapToDto)
                 .collect(Collectors.toList());
     }
 
+    @Transactional
     public void deleteCluster(Long clusterId, String userEmail) {
         User user = userRepository.findByEmail(userEmail)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + userEmail));
@@ -87,7 +91,18 @@ public class ClusterService {
             throw new IllegalArgumentException("Unauthorized to delete this cluster");
         }
 
-        clusterRepository.delete(cluster);
+        if (cluster.getDeletedAt() != null) {
+            return;
+        }
+
+        entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))")
+                .setParameter("lockKey", String.valueOf(user.getId()))
+                .getSingleResult();
+
+        LocalDateTime now = LocalDateTime.now();
+        cluster.setDeletedAt(now);
+        cluster.setUpdatedAt(now);
+        clusterRepository.save(cluster);
     }
 
     private ClusterDto mapToDto(Cluster cluster) {
