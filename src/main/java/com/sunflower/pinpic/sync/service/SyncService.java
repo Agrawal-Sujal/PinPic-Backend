@@ -53,6 +53,9 @@ public class SyncService {
         Long parsedDeviceId = parseLongOrNull(deviceId);
         if (parsedDeviceId != null) {
             deviceRepository.findById(parsedDeviceId).ifPresent(device -> {
+                if (!user.getId().equals(device.getUserId())) {
+                    throw new IllegalArgumentException("Unauthorized to use device " + parsedDeviceId);
+                }
                 device.setLastSeenAt(Instant.now().toString());
                 deviceRepository.save(device);
             });
@@ -98,7 +101,14 @@ public class SyncService {
                 } else {
                     cluster.setDeletedAt(null);
                     if (dto.getLocation() != null) cluster.setLocation(dto.getLocation());
-                    if (dto.getThumbnailPhotoGlobalId() != null) cluster.setThumbnailPhotoId(dto.getThumbnailPhotoGlobalId());
+                    if (dto.getThumbnailPhotoGlobalId() != null) {
+                        Photo thumb = photoRepository.findById(dto.getThumbnailPhotoGlobalId())
+                                .orElseThrow(() -> new IllegalArgumentException("Thumbnail photo not found: " + dto.getThumbnailPhotoGlobalId()));
+                        if (!user.getId().equals(thumb.getUserId())) {
+                            throw new IllegalArgumentException("Unauthorized to use thumbnail photo " + dto.getThumbnailPhotoGlobalId());
+                        }
+                        cluster.setThumbnailPhotoId(thumb.getPhotoId());
+                    }
                     if (dto.getPhotoCount() != null) cluster.setPhotoCount(dto.getPhotoCount());
                     if (dto.getPublicPhotoCount() != null) cluster.setPublicPhotoCount(dto.getPublicPhotoCount());
                     if (dto.getPrivatePhotoCount() != null) cluster.setPrivatePhotoCount(dto.getPrivatePhotoCount());
@@ -153,7 +163,12 @@ public class SyncService {
                     if (Boolean.TRUE.equals(dto.getClearCluster())) {
                         photo.setClusterId(null);
                     } else if (dto.getGlobalClusterId() != null) {
-                        photo.setClusterId(dto.getGlobalClusterId());
+                        Cluster targetCluster = clusterRepository.findById(dto.getGlobalClusterId())
+                                .orElseThrow(() -> new IllegalArgumentException("Cluster not found: " + dto.getGlobalClusterId()));
+                        if (!user.getId().equals(targetCluster.getUserId())) {
+                            throw new IllegalArgumentException("Unauthorized to assign photo to cluster " + dto.getGlobalClusterId());
+                        }
+                        photo.setClusterId(targetCluster.getClusterId());
                     }
                     if (dto.getPhotoUrl() != null) photo.setPhotoUrl(dto.getPhotoUrl());
                     if (dto.getPreviewUrl() != null) photo.setPreviewUrl(dto.getPreviewUrl());

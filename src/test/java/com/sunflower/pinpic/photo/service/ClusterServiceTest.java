@@ -2,7 +2,9 @@ package com.sunflower.pinpic.photo.service;
 
 import com.sunflower.pinpic.photo.dto.ClusterDto;
 import com.sunflower.pinpic.photo.entity.Cluster;
+import com.sunflower.pinpic.photo.entity.Photo;
 import com.sunflower.pinpic.photo.repository.ClusterRepository;
+import com.sunflower.pinpic.photo.repository.PhotoRepository;
 import com.sunflower.pinpic.user.entity.User;
 import com.sunflower.pinpic.user.repository.UserRepository;
 import jakarta.persistence.EntityManager;
@@ -29,6 +31,9 @@ class ClusterServiceTest {
 
     @Mock
     private ClusterRepository clusterRepository;
+
+    @Mock
+    private PhotoRepository photoRepository;
 
     @Mock
     private UserRepository userRepository;
@@ -226,5 +231,43 @@ class ClusterServiceTest {
 
         verifyNoInteractions(entityManager);
         verify(clusterRepository, never()).save(any());
+    }
+
+    @Test
+    void saveOrUpdateCluster_rejectsOtherUsersThumbnailPhoto() {
+        Photo otherPhoto = Photo.builder().photoId(50L).userId(99L).build();
+        ClusterDto dto = ClusterDto.builder()
+                .thumbnailPhotoId(50L)
+                .build();
+
+        when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
+        when(photoRepository.findById(50L)).thenReturn(Optional.of(otherPhoto));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> clusterService.saveOrUpdateCluster(dto, owner.getEmail()));
+
+        verifyNoInteractions(entityManager);
+        verify(clusterRepository, never()).save(any());
+    }
+
+    @Test
+    void saveOrUpdateCluster_allowsOwnThumbnailPhoto() {
+        Photo ownPhoto = Photo.builder().photoId(51L).userId(owner.getId()).build();
+        ClusterDto dto = ClusterDto.builder()
+                .thumbnailPhotoId(51L)
+                .build();
+
+        when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
+        when(photoRepository.findById(51L)).thenReturn(Optional.of(ownPhoto));
+        when(entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))"))
+                .thenReturn(lockQuery);
+        when(lockQuery.setParameter("lockKey", "42")).thenReturn(lockQuery);
+        when(lockQuery.getSingleResult()).thenReturn(null);
+        when(clusterRepository.save(any(Cluster.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ClusterDto result = clusterService.saveOrUpdateCluster(dto, owner.getEmail());
+
+        assertEquals(51L, result.getThumbnailPhotoId());
+        verify(clusterRepository).save(any(Cluster.class));
     }
 }

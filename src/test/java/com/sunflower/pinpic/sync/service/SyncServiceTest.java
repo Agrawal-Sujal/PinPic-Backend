@@ -244,7 +244,11 @@ class SyncServiceTest {
                 .photos(List.of(photoDto))
                 .build();
 
-        when(clusterRepository.findById(10L)).thenReturn(Optional.empty());
+        Cluster existingCluster = Cluster.builder()
+                .clusterId(10L)
+                .userId(123L)
+                .build();
+        when(clusterRepository.findById(10L)).thenReturn(Optional.of(existingCluster));
         when(photoRepository.findById(20L)).thenReturn(Optional.empty());
 
         var response = syncService.pushMutations(request, "test@example.com");
@@ -252,16 +256,75 @@ class SyncServiceTest {
         assertEquals("SUCCESS", response.getStatus());
 
         verify(clusterRepository).save(argThat(cluster ->
-                cluster.getClusterId() == null &&
+                Long.valueOf(10L).equals(cluster.getClusterId()) &&
                 "device-A".equals(cluster.getLastModifiedDeviceId()) &&
                 Long.valueOf(123L).equals(cluster.getUserId())
         ));
 
         verify(photoRepository).save(argThat(photo ->
                 photo.getPhotoId() == null &&
+                Long.valueOf(10L).equals(photo.getClusterId()) &&
                 "device-A".equals(photo.getLastModifiedDeviceId()) &&
                 Long.valueOf(123L).equals(photo.getUserId())
         ));
+    }
+
+    @Test
+    void testPushMutations_RejectsOtherUsersDeviceId() {
+        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
+        com.sunflower.pinpic.device.entity.Device otherDevice = com.sunflower.pinpic.device.entity.Device.builder()
+                .deviceId(77L)
+                .userId(999L)
+                .lastSeenAt("old")
+                .build();
+        when(deviceRepository.findById(77L)).thenReturn(Optional.of(otherDevice));
+
+        var request = SyncPushRequestDto.builder()
+                .deviceId("77")
+                .build();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> syncService.pushMutations(request, "test@example.com"));
+        assertEquals("old", otherDevice.getLastSeenAt());
+        verify(deviceRepository, never()).save(any());
+    }
+
+    @Test
+    void testPushMutations_RejectsOtherUsersThumbnailPhoto() {
+        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
+        Photo otherPhoto = Photo.builder().photoId(55L).userId(999L).build();
+        when(photoRepository.findById(55L)).thenReturn(Optional.of(otherPhoto));
+
+        var request = SyncPushRequestDto.builder()
+                .deviceId("device-A")
+                .clusters(List.of(ClusterSyncDto.builder()
+                        .localId("1")
+                        .thumbnailPhotoGlobalId(55L)
+                        .build()))
+                .build();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> syncService.pushMutations(request, "test@example.com"));
+        verify(clusterRepository, never()).save(any());
+    }
+
+    @Test
+    void testPushMutations_RejectsOtherUsersClusterOnPhoto() {
+        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
+        Cluster otherCluster = Cluster.builder().clusterId(66L).userId(999L).build();
+        when(clusterRepository.findById(66L)).thenReturn(Optional.of(otherCluster));
+
+        var request = SyncPushRequestDto.builder()
+                .deviceId("device-A")
+                .photos(List.of(PhotoSyncDto.builder()
+                        .localId("1")
+                        .globalClusterId(66L)
+                        .build()))
+                .build();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> syncService.pushMutations(request, "test@example.com"));
+        verify(photoRepository, never()).save(any());
     }
 
     @Test

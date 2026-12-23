@@ -16,7 +16,7 @@ public interface ClusterRepository extends JpaRepository<Cluster, Long> {
 
     List<Cluster> findByUserIdAndDeletedAtIsNull(Long userId);
 
-    @Query("SELECT c FROM Cluster c WHERE c.userId = :userId AND (c.visibility IN :visibilities OR c.visibility IS NULL) AND c.location IS NOT NULL")
+    @Query("SELECT c FROM Cluster c WHERE c.userId = :userId AND c.deletedAt IS NULL AND c.visibility IN :visibilities AND c.location IS NOT NULL")
     List<Cluster> findVisibleClustersForUser(
             @Param("userId") Long userId,
             @Param("visibilities") Collection<Visibility> visibilities
