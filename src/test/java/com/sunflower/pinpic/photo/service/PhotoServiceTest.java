@@ -1,0 +1,125 @@
+package com.sunflower.pinpic.photo.service;
+
+import com.sunflower.pinpic.photo.entity.Photo;
+import com.sunflower.pinpic.photo.repository.PhotoRepository;
+import com.sunflower.pinpic.storage.S3Service;
+import com.sunflower.pinpic.user.entity.User;
+import com.sunflower.pinpic.user.repository.UserRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class PhotoServiceTest {
+
+    @Mock
+    private PhotoRepository photoRepository;
+
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private S3Service s3Service;
+
+    @Mock
+    private EntityManager entityManager;
+
+    @Mock
+    private Query lockQuery;
+
+    @InjectMocks
+    private PhotoService photoService;
+
+    private User owner;
+
+    @BeforeEach
+    void setUp() {
+        owner = User.builder()
+                .id(42L)
+                .email("owner@example.com")
+                .build();
+    }
+
+    @Test
+    void deletePhoto_acquiresAdvisoryLockBeforeSave() {
+        Photo photo = Photo.builder()
+                .photoId(1L)
+                .userId(owner.getId())
+                .build();
+
+        when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
+        when(photoRepository.findById(1L)).thenReturn(Optional.of(photo));
+        when(entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))"))
+                .thenReturn(lockQuery);
+        when(lockQuery.setParameter("lockKey", "42")).thenReturn(lockQuery);
+        when(lockQuery.getSingleResult()).thenReturn(null);
+
+        photoService.deletePhoto(1L, owner.getEmail());
+
+        InOrder inOrder = inOrder(lockQuery, photoRepository);
+        inOrder.verify(lockQuery).getSingleResult();
+        inOrder.verify(photoRepository).save(photo);
+        assertNotNull(photo.getDeletedAt());
+        assertNotNull(photo.getEditedAt());
+    }
+
+    @Test
+    void deletePhoto_unauthorizedUser_throwsWithoutLock() {
+        Photo other = Photo.builder()
+                .photoId(2L)
+                .userId(99L)
+                .build();
+
+        when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
+        when(photoRepository.findById(2L)).thenReturn(Optional.of(other));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> photoService.deletePhoto(2L, owner.getEmail()));
+
+        assertNull(other.getDeletedAt());
+        verifyNoInteractions(entityManager);
+        verify(photoRepository, never()).save(any());
+    }
+
+    @Test
+    void deletePhotos_acquiresAdvisoryLockBeforeSaveAll() {
+        Photo owned = Photo.builder().photoId(10L).userId(owner.getId()).build();
+        Photo other = Photo.builder().photoId(11L).userId(99L).build();
+        List<Photo> photos = List.of(owned, other);
+
+        when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
+        when(photoRepository.findAllById(List.of(10L, 11L))).thenReturn(photos);
+        when(entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))"))
+                .thenReturn(lockQuery);
+        when(lockQuery.setParameter("lockKey", "42")).thenReturn(lockQuery);
+        when(lockQuery.getSingleResult()).thenReturn(null);
+
+        photoService.deletePhotos(List.of(10L, 11L), owner.getEmail());
+
+        InOrder inOrder = inOrder(lockQuery, photoRepository);
+        inOrder.verify(lockQuery).getSingleResult();
+        inOrder.verify(photoRepository).saveAll(photos);
+        assertNotNull(owned.getDeletedAt());
+        assertNotNull(owned.getEditedAt());
+        assertNull(other.getDeletedAt());
+    }
+
+    @Test
+    void deletePhotos_emptyList_isNoOp() {
+        photoService.deletePhotos(List.of(), owner.getEmail());
+
+        verifyNoInteractions(userRepository, photoRepository, entityManager);
+    }
+}
