@@ -8,6 +8,7 @@ import com.sunflower.pinpic.device.service.DeviceService;
 import com.sunflower.pinpic.user.entity.User;
 import com.sunflower.pinpic.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,16 +25,7 @@ public class DeviceServiceImpl implements DeviceService {
     @Override
     @Transactional
     public DeviceResponseDto registerOrGetDevice(DeviceRegistrationRequestDto request, String userEmail) {
-        Long resolvedUserId = null;
-        if (userEmail != null && !userEmail.isBlank()) {
-            Optional<User> userOpt = userRepository.findByEmail(userEmail);
-            if (userOpt.isPresent()) {
-                resolvedUserId = userOpt.get().getId();
-            }
-        }
-        if (resolvedUserId == null && request.getUserId() != null) {
-            resolvedUserId = request.getUserId();
-        }
+        Long resolvedUserId = resolveAuthenticatedUserId(userEmail);
 
         String now = Instant.now().toString();
         Device deviceEntity = null;
@@ -43,13 +35,13 @@ public class DeviceServiceImpl implements DeviceService {
             Optional<Device> existingOpt = deviceRepository.findById(requestedDeviceId);
             if (existingOpt.isPresent()) {
                 deviceEntity = existingOpt.get();
+                if (!resolvedUserId.equals(deviceEntity.getUserId())) {
+                    throw new AccessDeniedException("Unauthorized to modify device " + requestedDeviceId);
+                }
                 deviceEntity.setLastSeenAt(now);
+                deviceEntity.setLastLogin(now);
                 if (request.getDevice() != null && !request.getDevice().isBlank()) {
                     deviceEntity.setDevice(request.getDevice());
-                }
-                if (resolvedUserId != null) {
-                    deviceEntity.setUserId(resolvedUserId);
-                    deviceEntity.setLastLogin(now);
                 }
                 if (request.getLastAckCursor() != null) {
                     deviceEntity.setLastAckCursor(request.getLastAckCursor());
@@ -65,7 +57,7 @@ public class DeviceServiceImpl implements DeviceService {
                     .lastAckCursor(request.getLastAckCursor())
                     .lastSeenAt(now)
                     .createdAt(now)
-                    .lastLogin(resolvedUserId != null ? now : null)
+                    .lastLogin(now)
                     .build();
 
             deviceEntity = deviceRepository.save(deviceEntity);
@@ -75,10 +67,23 @@ public class DeviceServiceImpl implements DeviceService {
     }
 
     @Override
-    public DeviceResponseDto getDeviceById(Long deviceId) {
+    public DeviceResponseDto getDeviceById(Long deviceId, String userEmail) {
+        Long resolvedUserId = resolveAuthenticatedUserId(userEmail);
         Device device = deviceRepository.findById(deviceId)
                 .orElseThrow(() -> new IllegalArgumentException("Device not found with id: " + deviceId));
+        if (!resolvedUserId.equals(device.getUserId())) {
+            throw new AccessDeniedException("Unauthorized to access device " + deviceId);
+        }
         return mapToDto(device);
+    }
+
+    private Long resolveAuthenticatedUserId(String userEmail) {
+        if (userEmail == null || userEmail.isBlank()) {
+            throw new AccessDeniedException("Authentication required");
+        }
+        User user = userRepository.findByEmail(userEmail)
+                .orElseThrow(() -> new AccessDeniedException("Authenticated user not found"));
+        return user.getId();
     }
 
     private Long parseLongOrNull(String value) {

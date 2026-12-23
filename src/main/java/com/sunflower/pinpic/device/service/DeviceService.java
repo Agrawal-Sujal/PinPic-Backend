@@ -5,5 +5,5 @@ import com.sunflower.pinpic.device.dto.DeviceResponseDto;
 
 public interface DeviceService {
     DeviceResponseDto registerOrGetDevice(DeviceRegistrationRequestDto request, String userEmail);
-    DeviceResponseDto getDeviceById(Long deviceId);
+    DeviceResponseDto getDeviceById(Long deviceId, String userEmail);
 }
