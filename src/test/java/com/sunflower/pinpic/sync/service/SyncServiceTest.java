@@ -410,4 +410,209 @@ class SyncServiceTest {
 
         assertThrows(IllegalArgumentException.class, () -> syncService.parseDateTime("not-a-date"));
     }
+
+    @Test
+    void testPushMutations_SkipsStaleRevisions() {
+        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
+
+        Cluster existingCluster = Cluster.builder()
+                .clusterId(10L)
+                .userId(123L)
+                .revision(50L)
+                .photoCount(5)
+                .build();
+        Photo existingPhoto = Photo.builder()
+                .photoId(20L)
+                .userId(123L)
+                .revision(50L)
+                .name("Sunset")
+                .build();
+
+        when(clusterRepository.findById(10L)).thenReturn(Optional.of(existingCluster));
+        when(photoRepository.findById(20L)).thenReturn(Optional.of(existingPhoto));
+
+        var request = SyncPushRequestDto.builder()
+                .deviceId("device-B")
+                .clusters(List.of(ClusterSyncDto.builder()
+                        .globalClusterId(10L)
+                        .revision(40L)
+                        .photoCount(1)
+                        .build()))
+                .photos(List.of(PhotoSyncDto.builder()
+                        .globalPhotoId(20L)
+                        .revision(40L)
+                        .name("Beach")
+                        .build()))
+                .build();
+
+        var response = syncService.pushMutations(request, "test@example.com");
+        assertEquals("SUCCESS", response.getStatus());
+        assertEquals(5, existingCluster.getPhotoCount());
+        assertEquals("Sunset", existingPhoto.getName());
+        verify(clusterRepository, never()).save(any());
+        verify(photoRepository, never()).save(any());
+    }
+
+    @Test
+    void testPushMutations_DoesNotResurrectDeletedItems() {
+        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
+        LocalDateTime deletedTime = LocalDateTime.of(2026, 12, 1, 12, 0, 0);
+
+        Cluster deletedCluster = Cluster.builder()
+                .clusterId(10L)
+                .userId(123L)
+                .deletedAt(deletedTime)
+                .revision(10L)
+                .build();
+        Photo deletedPhoto = Photo.builder()
+                .photoId(20L)
+                .userId(123L)
+                .deletedAt(deletedTime)
+                .name("Old")
+                .revision(10L)
+                .build();
+
+        when(clusterRepository.findById(10L)).thenReturn(Optional.of(deletedCluster));
+        when(photoRepository.findById(20L)).thenReturn(Optional.of(deletedPhoto));
+
+        var request = SyncPushRequestDto.builder()
+                .deviceId("device-B")
+                .clusters(List.of(ClusterSyncDto.builder()
+                        .globalClusterId(10L)
+                        .isDeleted(false)
+                        .revision(12L)
+                        .photoCount(3)
+                        .build()))
+                .photos(List.of(PhotoSyncDto.builder()
+                        .globalPhotoId(20L)
+                        .isDeleted(false)
+                        .revision(12L)
+                        .name("Edited")
+                        .build()))
+                .build();
+
+        syncService.pushMutations(request, "test@example.com");
+
+        assertEquals(deletedTime, deletedCluster.getDeletedAt());
+        assertEquals(deletedTime, deletedPhoto.getDeletedAt());
+        assertEquals("Old", deletedPhoto.getName());
+        verify(clusterRepository, never()).save(any());
+        verify(photoRepository, never()).save(any());
+    }
+
+    @Test
+    void testPushMutations_SkipsTombstoneForMissingOrUnsyncedItems() {
+        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
+        when(clusterRepository.findById(999L)).thenReturn(Optional.empty());
+        when(photoRepository.findById(888L)).thenReturn(Optional.empty());
+
+        var request = SyncPushRequestDto.builder()
+                .deviceId("device-A")
+                .clusters(List.of(
+                        ClusterSyncDto.builder().globalClusterId(null).isDeleted(true).build(),
+                        ClusterSyncDto.builder().globalClusterId(999L).isDeleted(true).build()
+                ))
+                .photos(List.of(
+                        PhotoSyncDto.builder().globalPhotoId(null).isDeleted(true).build(),
+                        PhotoSyncDto.builder().globalPhotoId(888L).isDeleted(true).build()
+                ))
+                .build();
+
+        var response = syncService.pushMutations(request, "test@example.com");
+        assertEquals("SUCCESS", response.getStatus());
+        verify(clusterRepository, never()).save(any());
+        verify(photoRepository, never()).save(any());
+    }
+
+    @Test
+    void testPushMutations_ReturnsMappingForUnknownGlobalId() {
+        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
+        when(clusterRepository.findById(999L)).thenReturn(Optional.empty());
+        when(photoRepository.findById(888L)).thenReturn(Optional.empty());
+
+        when(clusterRepository.save(any())).thenAnswer(invocation -> {
+            Cluster c = invocation.getArgument(0);
+            c.setClusterId(1001L);
+            return c;
+        });
+        when(photoRepository.save(any())).thenAnswer(invocation -> {
+            Photo p = invocation.getArgument(0);
+            p.setPhotoId(2002L);
+            return p;
+        });
+
+        var request = SyncPushRequestDto.builder()
+                .deviceId("device-A")
+                .clusters(List.of(ClusterSyncDto.builder()
+                        .localId("c-local")
+                        .globalClusterId(999L)
+                        .build()))
+                .photos(List.of(PhotoSyncDto.builder()
+                        .localId("p-local")
+                        .globalPhotoId(888L)
+                        .name("recreate.jpg")
+                        .build()))
+                .build();
+
+        var response = syncService.pushMutations(request, "test@example.com");
+
+        assertEquals(1, response.getClusterIdMappings().size());
+        assertEquals("c-local", response.getClusterIdMappings().get(0).getLocalId());
+        assertEquals(1001L, response.getClusterIdMappings().get(0).getGlobalId());
+
+        assertEquals(1, response.getPhotoIdMappings().size());
+        assertEquals("p-local", response.getPhotoIdMappings().get(0).getLocalId());
+        assertEquals(2002L, response.getPhotoIdMappings().get(0).getGlobalId());
+    }
+
+    @Test
+    void testPushMutations_PhotoDeleteRecalculatesClusterCountsAndThumbnail() {
+        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
+
+        Photo deletedPhoto = Photo.builder()
+                .photoId(20L)
+                .userId(123L)
+                .clusterId(10L)
+                .visibility(com.sunflower.pinpic.photo.entity.Visibility.PUBLIC)
+                .build();
+        Photo remainingPhoto = Photo.builder()
+                .photoId(21L)
+                .userId(123L)
+                .clusterId(10L)
+                .visibility(com.sunflower.pinpic.photo.entity.Visibility.PRIVATE)
+                .build();
+        Cluster parentCluster = Cluster.builder()
+                .clusterId(10L)
+                .userId(123L)
+                .photoCount(2)
+                .publicPhotoCount(1)
+                .privatePhotoCount(1)
+                .visibility(com.sunflower.pinpic.photo.entity.Visibility.PUBLIC)
+                .thumbnailPhotoId(20L)
+                .build();
+
+        when(photoRepository.findById(20L)).thenReturn(Optional.of(deletedPhoto));
+        when(clusterRepository.findById(10L)).thenReturn(Optional.of(parentCluster));
+        when(photoRepository.findByClusterId(10L)).thenReturn(List.of(deletedPhoto, remainingPhoto));
+
+        var request = SyncPushRequestDto.builder()
+                .deviceId("device-A")
+                .photos(List.of(PhotoSyncDto.builder()
+                        .globalPhotoId(20L)
+                        .isDeleted(true)
+                        .build()))
+                .build();
+
+        syncService.pushMutations(request, "test@example.com");
+
+        assertNotNull(deletedPhoto.getDeletedAt());
+        verify(clusterRepository).save(argThat(c ->
+                Long.valueOf(10L).equals(c.getClusterId()) &&
+                Integer.valueOf(1).equals(c.getPhotoCount()) &&
+                Integer.valueOf(0).equals(c.getPublicPhotoCount()) &&
+                Integer.valueOf(1).equals(c.getPrivatePhotoCount()) &&
+                c.getVisibility() == com.sunflower.pinpic.photo.entity.Visibility.PRIVATE &&
+                Long.valueOf(21L).equals(c.getThumbnailPhotoId())
+        ));
+    }
 }
