@@ -7,6 +7,9 @@ import lombok.Data;
 
 @Data
 public class RegisterRequestDto {
+    @Size(max = 100, message = "Name must be at most 100 characters")
+    private String name;
+
     @NotBlank(message = "Email is required")
     @Email(message = "Must be a valid email")
     @Size(max = 255, message = "Email must be at most 255 characters")
