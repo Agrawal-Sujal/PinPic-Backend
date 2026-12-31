@@ -1,5 +1,6 @@
 package com.sunflower.pinpic.photo.controller;
 
+import com.sunflower.pinpic.common.dto.ErrorResponseDto;
 import com.sunflower.pinpic.photo.dto.DeletePhotosRequestDto;
 import com.sunflower.pinpic.photo.dto.InitiateUploadRequestDto;
 import com.sunflower.pinpic.photo.dto.PhotoInitiateUploadResponseDto;
@@ -25,13 +26,13 @@ public class PhotoController {
     @PostMapping("/initiate-upload")
     public ResponseEntity<?> initiateUpload(@RequestBody InitiateUploadRequestDto request, Principal principal) {
         if (principal == null || principal.getName() == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Unauthorized");
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new ErrorResponseDto("Unauthorized"));
         }
         
         String email = principal.getName();
         User user = userRepository.findByEmail(email).orElse(null);
         if (user == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("User not found");
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new ErrorResponseDto("User not found"));
         }
 
         PhotoInitiateUploadResponseDto response = photoService.initiateUpload(request, user.getId());

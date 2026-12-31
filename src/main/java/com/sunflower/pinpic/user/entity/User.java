@@ -32,6 +32,7 @@ public class User {
     @Enumerated(EnumType.STRING)
     private Role role;
     
+    @Column(unique = true)
     private String username;
     
     private String mobileNumber;
@@ -40,6 +41,7 @@ public class User {
     
     private String locale;
     
+    @Column(length = 1024)
     private String pictureUrl;
     
     @Column(columnDefinition = "integer default 0", nullable = false)

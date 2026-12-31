@@ -4,6 +4,7 @@ import com.sunflower.pinpic.sync.dto.DeltaSyncPullResponseDto;
 import com.sunflower.pinpic.sync.dto.SyncPushRequestDto;
 import com.sunflower.pinpic.sync.dto.SyncPushResponseDto;
 import com.sunflower.pinpic.sync.service.SyncService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -20,7 +21,7 @@ public class SyncController {
 
     @PostMapping("/push")
     public ResponseEntity<SyncPushResponseDto> pushMutations(
-            @RequestBody SyncPushRequestDto request,
+            @Valid @RequestBody SyncPushRequestDto request,
             Principal principal
     ) {
         if (principal == null || principal.getName() == null) {

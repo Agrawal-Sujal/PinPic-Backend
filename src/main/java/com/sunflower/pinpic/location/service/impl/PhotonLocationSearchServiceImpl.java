@@ -1,5 +1,6 @@
 package com.sunflower.pinpic.location.service.impl;
 
+import com.sunflower.pinpic.common.exception.ExternalServiceException;
 import com.sunflower.pinpic.location.dto.LocationSuggestionDto;
 import com.sunflower.pinpic.location.dto.PhotonResponseDto;
 import com.sunflower.pinpic.location.service.LocationSearchService;
@@ -68,7 +69,7 @@ public class PhotonLocationSearchServiceImpl implements LocationSearchService {
                     .body(PhotonResponseDto.class);
         } catch (RestClientException ex) {
             log.warn("Failed to fetch location suggestions from Photon for query='{}': {}", trimmedQuery, ex.getMessage());
-            throw new IllegalStateException("Location search service is temporarily unavailable", ex);
+            throw new ExternalServiceException("Location search service is temporarily unavailable", ex);
         }
 
         if (response == null || response.getFeatures() == null || response.getFeatures().isEmpty()) {

@@ -16,6 +16,7 @@ import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.util.List;
 import java.util.Optional;
@@ -87,7 +88,7 @@ class PhotoServiceTest {
         when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
         when(photoRepository.findById(2L)).thenReturn(Optional.of(other));
 
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(AccessDeniedException.class,
                 () -> photoService.deletePhoto(2L, owner.getEmail()));
 
         assertNull(other.getDeletedAt());
