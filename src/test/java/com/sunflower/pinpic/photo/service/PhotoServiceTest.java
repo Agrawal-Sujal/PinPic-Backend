@@ -18,6 +18,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
 
+import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
@@ -97,7 +99,7 @@ class PhotoServiceTest {
     }
 
     @Test
-    void deletePhotos_acquiresAdvisoryLockBeforeSaveAll() {
+    void deletePhotos_acquiresAdvisoryLockBeforeSaveAll_onlySavesOwnedPhotos() {
         Photo owned = Photo.builder().photoId(10L).userId(owner.getId()).build();
         Photo other = Photo.builder().photoId(11L).userId(99L).build();
         List<Photo> photos = List.of(owned, other);
@@ -113,10 +115,57 @@ class PhotoServiceTest {
 
         InOrder inOrder = inOrder(lockQuery, photoRepository);
         inOrder.verify(lockQuery).getSingleResult();
-        inOrder.verify(photoRepository).saveAll(photos);
+        inOrder.verify(photoRepository).saveAll(List.of(owned));
         assertNotNull(owned.getDeletedAt());
         assertNotNull(owned.getEditedAt());
         assertNull(other.getDeletedAt());
+    }
+
+    @Test
+    void deletePhotos_skipsAlreadyDeletedPhotosAndPreservesTimestamp() {
+        LocalDateTime originalDeletedAt = LocalDateTime.of(2026, 1, 1, 10, 0);
+        Photo alreadyDeleted = Photo.builder()
+                .photoId(12L)
+                .userId(owner.getId())
+                .deletedAt(originalDeletedAt)
+                .build();
+
+        when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
+        when(photoRepository.findAllById(List.of(12L))).thenReturn(List.of(alreadyDeleted));
+        when(entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))"))
+                .thenReturn(lockQuery);
+        when(lockQuery.setParameter("lockKey", "42")).thenReturn(lockQuery);
+        when(lockQuery.getSingleResult()).thenReturn(null);
+
+        photoService.deletePhotos(List.of(12L), owner.getEmail());
+
+        assertEquals(originalDeletedAt, alreadyDeleted.getDeletedAt());
+        verify(photoRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void deletePhotos_filtersNullAndDuplicateIds() {
+        Photo owned = Photo.builder().photoId(10L).userId(owner.getId()).build();
+
+        when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
+        when(photoRepository.findAllById(List.of(10L))).thenReturn(List.of(owned));
+        when(entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))"))
+                .thenReturn(lockQuery);
+        when(lockQuery.setParameter("lockKey", "42")).thenReturn(lockQuery);
+        when(lockQuery.getSingleResult()).thenReturn(null);
+
+        photoService.deletePhotos(Arrays.asList(10L, null, 10L), owner.getEmail());
+
+        verify(photoRepository).findAllById(List.of(10L));
+        verify(photoRepository).saveAll(List.of(owned));
+        assertNotNull(owned.getDeletedAt());
+    }
+
+    @Test
+    void deletePhotos_allNullIds_isNoOp() {
+        photoService.deletePhotos(Arrays.asList(null, null), owner.getEmail());
+
+        verifyNoInteractions(userRepository, photoRepository, entityManager);
     }
 
     @Test
