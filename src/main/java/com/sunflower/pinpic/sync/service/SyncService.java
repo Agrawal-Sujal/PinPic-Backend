@@ -27,9 +27,11 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -76,21 +78,35 @@ public class SyncService {
         LocalDateTime now = LocalDateTime.now();
         List<SyncIdMappingDto> clusterIdMappings = new ArrayList<>();
         List<SyncIdMappingDto> photoIdMappings = new ArrayList<>();
+        Set<Long> affectedClusterIds = new LinkedHashSet<>();
 
         // 1. Process Clusters
         if (request.getClusters() != null) {
             for (ClusterSyncDto dto : request.getClusters()) {
                 Long clusterId = dto.getGlobalClusterId();
-                boolean generatedNewId = (clusterId == null);
+                boolean isDelete = Boolean.TRUE.equals(dto.getIsDeleted());
 
                 Cluster cluster = (clusterId != null)
                         ? clusterRepository.findById(clusterId).orElse(null)
                         : null;
+                boolean generatedNewId = (cluster == null);
                 if (cluster != null) {
                     if (!user.getId().equals(cluster.getUserId())) {
                         throw new AccessDeniedException("Unauthorized to modify cluster " + clusterId);
                     }
+                    // Never resurrect soft-deleted clusters or overwrite existing tombstones
+                    if (cluster.getDeletedAt() != null) {
+                        continue;
+                    }
+                    // Reject stale non-delete edits based on an older revision
+                    if (!isDelete && isStaleRevision(dto.getRevision(), cluster.getRevision())) {
+                        continue;
+                    }
                 } else {
+                    // Never insert a tombstone row for a non-existent or unsynced cluster
+                    if (isDelete) {
+                        continue;
+                    }
                     cluster = Cluster.builder()
                             .userId(user.getId())
                             .createdAt(now)
@@ -100,10 +116,9 @@ public class SyncService {
                 cluster.setLastModifiedDeviceId(deviceId);
                 cluster.setUpdatedAt(now);
 
-                if (Boolean.TRUE.equals(dto.getIsDeleted())) {
+                if (isDelete) {
                     cluster.setDeletedAt(now);
                 } else {
-                    cluster.setDeletedAt(null);
                     if (dto.getLocation() != null) cluster.setLocation(dto.getLocation());
                     if (dto.getThumbnailPhotoGlobalId() != null) {
                         Photo thumb = photoRepository.findById(dto.getThumbnailPhotoGlobalId())
@@ -138,16 +153,29 @@ public class SyncService {
         if (request.getPhotos() != null) {
             for (PhotoSyncDto dto : request.getPhotos()) {
                 Long photoId = dto.getGlobalPhotoId();
-                boolean generatedNewId = (photoId == null);
+                boolean isDelete = Boolean.TRUE.equals(dto.getIsDeleted());
 
                 Photo photo = (photoId != null)
                         ? photoRepository.findById(photoId).orElse(null)
                         : null;
+                boolean generatedNewId = (photo == null);
                 if (photo != null) {
                     if (!user.getId().equals(photo.getUserId())) {
                         throw new AccessDeniedException("Unauthorized to modify photo " + photoId);
                     }
+                    // Never resurrect soft-deleted photos or overwrite existing tombstones
+                    if (photo.getDeletedAt() != null) {
+                        continue;
+                    }
+                    // Reject stale non-delete edits based on an older revision
+                    if (!isDelete && isStaleRevision(dto.getRevision(), photo.getRevision())) {
+                        continue;
+                    }
                 } else {
+                    // Never insert a tombstone row for a non-existent or unsynced photo
+                    if (isDelete) {
+                        continue;
+                    }
                     photo = Photo.builder()
                             .userId(user.getId())
                             .uploadedAt(now)
@@ -157,10 +185,12 @@ public class SyncService {
                 photo.setLastModifiedDeviceId(deviceId);
                 photo.setEditedAt(now);
 
-                if (Boolean.TRUE.equals(dto.getIsDeleted())) {
+                if (isDelete) {
                     photo.setDeletedAt(now);
+                    if (photo.getClusterId() != null) {
+                        affectedClusterIds.add(photo.getClusterId());
+                    }
                 } else {
-                    photo.setDeletedAt(null);
                     boolean isNewPhoto = generatedNewId || photo.getPhotoId() == null;
 
                     if (dto.getName() != null) photo.setName(dto.getName());
@@ -254,12 +284,55 @@ public class SyncService {
             }
         }
 
+        recalculateClusterCounts(affectedClusterIds, user.getId(), deviceId, now);
+
         return SyncPushResponseDto.builder()
                 .status("SUCCESS")
                 .message("Mutations pushed successfully")
                 .clusterIdMappings(clusterIdMappings)
                 .photoIdMappings(photoIdMappings)
                 .build();
+    }
+
+    private boolean isStaleRevision(Long incomingRevision, Long currentRevision) {
+        return incomingRevision != null && currentRevision != null && incomingRevision < currentRevision;
+    }
+
+    private void recalculateClusterCounts(Set<Long> clusterIds, Long userId, String deviceId, LocalDateTime now) {
+        if (clusterIds == null || clusterIds.isEmpty()) {
+            return;
+        }
+        for (Long clusterId : clusterIds) {
+            Cluster cluster = clusterRepository.findById(clusterId).orElse(null);
+            if (cluster == null || !userId.equals(cluster.getUserId()) || cluster.getDeletedAt() != null) {
+                continue;
+            }
+            List<Photo> activePhotos = photoRepository.findByClusterId(clusterId).stream()
+                    .filter(p -> userId.equals(p.getUserId()) && p.getDeletedAt() == null)
+                    .toList();
+
+            int totalCount = activePhotos.size();
+            int publicCount = (int) activePhotos.stream()
+                    .filter(p -> p.getVisibility() == Visibility.PUBLIC)
+                    .count();
+            int privateCount = totalCount - publicCount;
+
+            cluster.setPhotoCount(totalCount);
+            cluster.setPublicPhotoCount(publicCount);
+            cluster.setPrivatePhotoCount(privateCount);
+            cluster.updateVisibility();
+
+            Long currentThumbId = cluster.getThumbnailPhotoId();
+            boolean thumbStillActive = currentThumbId != null && activePhotos.stream()
+                    .anyMatch(p -> currentThumbId.equals(p.getPhotoId()));
+            if (!thumbStillActive) {
+                cluster.setThumbnailPhotoId(activePhotos.isEmpty() ? null : activePhotos.get(0).getPhotoId());
+            }
+
+            cluster.setLastModifiedDeviceId(deviceId);
+            cluster.setUpdatedAt(now);
+            clusterRepository.save(cluster);
+        }
     }
 
     @Transactional(readOnly = true)
