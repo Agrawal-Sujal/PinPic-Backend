@@ -27,6 +27,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -67,17 +68,14 @@ public class SyncService {
             });
         }
 
-        try {
-            entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))")
-                    .setParameter("lockKey", String.valueOf(user.getId()))
-                    .getSingleResult();
-        } catch (Exception ignored) {
-            // Lock may fail if in unit tests or non-PostgreSQL DB
-        }
+        entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))")
+                .setParameter("lockKey", String.valueOf(user.getId()))
+                .getSingleResult();
 
         LocalDateTime now = LocalDateTime.now();
         List<SyncIdMappingDto> clusterIdMappings = new ArrayList<>();
         List<SyncIdMappingDto> photoIdMappings = new ArrayList<>();
+        Map<String, Long> localClusterIdToGlobalId = new HashMap<>();
         Set<Long> affectedClusterIds = new LinkedHashSet<>();
 
         // 1. Process Clusters
@@ -139,12 +137,15 @@ public class SyncService {
                 }
                 Cluster savedCluster = clusterRepository.save(cluster);
 
-                if (generatedNewId && savedCluster != null && savedCluster.getClusterId() != null
+                if (savedCluster != null && savedCluster.getClusterId() != null
                         && dto.getLocalId() != null && !dto.getLocalId().isBlank()) {
-                    clusterIdMappings.add(SyncIdMappingDto.builder()
-                            .localId(dto.getLocalId())
-                            .globalId(savedCluster.getClusterId())
-                            .build());
+                    localClusterIdToGlobalId.put(dto.getLocalId(), savedCluster.getClusterId());
+                    if (generatedNewId) {
+                        clusterIdMappings.add(SyncIdMappingDto.builder()
+                                .localId(dto.getLocalId())
+                                .globalId(savedCluster.getClusterId())
+                                .build());
+                    }
                 }
             }
         }
@@ -203,6 +204,11 @@ public class SyncService {
                             throw new AccessDeniedException("Unauthorized to assign photo to cluster " + dto.getGlobalClusterId());
                         }
                         photo.setClusterId(targetCluster.getClusterId());
+                    } else if (dto.getLocalClusterId() != null && !dto.getLocalClusterId().isBlank()) {
+                        Long resolvedClusterId = localClusterIdToGlobalId.get(dto.getLocalClusterId());
+                        if (resolvedClusterId != null) {
+                            photo.setClusterId(resolvedClusterId);
+                        }
                     }
                     if (dto.getPhotoUrl() != null) photo.setPhotoUrl(dto.getPhotoUrl());
                     if (dto.getPreviewUrl() != null) photo.setPreviewUrl(dto.getPreviewUrl());

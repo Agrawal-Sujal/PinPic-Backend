@@ -17,6 +17,8 @@ public class PhotoSyncDto {
     @Size(max = 64, message = "localId must be at most 64 characters")
     private String localId;
     private Long globalPhotoId;
+    @Size(max = 64, message = "localClusterId must be at most 64 characters")
+    private String localClusterId;
     private Long globalClusterId;
     @Size(max = 255, message = "name must be at most 255 characters")
     private String name;

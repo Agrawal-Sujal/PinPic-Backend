@@ -31,6 +31,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -114,7 +115,7 @@ class UserServiceImplTest {
         when(userRepository.findByEmail("viewer@example.com")).thenReturn(Optional.of(viewer));
         when(userRepository.searchUsers(eq("100\\%\\_user\\\\"), eq(1L), eq(PageRequest.of(0, 50))))
                 .thenReturn(List.of(other));
-        when(followerRepository.existsByFollowerIdAndFollowingId(1L, 2L)).thenReturn(false);
+        when(followerRepository.findAllByFollowerId(1L)).thenReturn(List.of());
 
         List<UserProfileResponseDto> results = userService.searchUsers("viewer@example.com", "100%_user\\");
 
@@ -122,6 +123,8 @@ class UserServiceImplTest {
         assertNull(results.get(0).getEmail());
         assertNull(results.get(0).getMobileNumber());
         assertEquals("other", results.get(0).getUsername());
+        assertFalse(results.get(0).getIsFollowing());
+        verify(followerRepository, never()).existsByFollowerIdAndFollowingId(anyLong(), anyLong());
     }
 
     @Test
@@ -163,32 +166,18 @@ class UserServiceImplTest {
                 .visibility(Visibility.PUBLIC)
                 .thumbnailUrl("https://cdn/public-thumb.webp")
                 .takenAt(LocalDateTime.of(2026, 1, 1, 12, 0))
-                .build();
-
-        Photo injectedOtherUsersPhoto = Photo.builder()
-                .photoId(102L)
-                .userId(1L)
-                .clusterId(10L)
-                .location(loc)
-                .visibility(Visibility.PUBLIC)
-                .thumbnailUrl("https://cdn/injected-thumb.webp")
-                .build();
-
-        Photo privateThumb = Photo.builder()
-                .photoId(999L)
-                .userId(2L)
-                .clusterId(10L)
-                .visibility(Visibility.PRIVATE)
-                .thumbnailUrl("https://cdn/private-thumb.webp")
+                .isLocationEdited(true)
+                .isDateEdited(true)
+                .originalLatitude(10.5)
+                .originalLongitude(76.5)
+                .originalLocationName("Old Place")
+                .originalTakenAt(LocalDateTime.of(2025, 12, 31, 10, 0))
                 .build();
 
         when(userRepository.findByEmail("viewer@example.com")).thenReturn(Optional.of(viewer));
         when(userRepository.findById(2L)).thenReturn(Optional.of(other));
         when(clusterRepository.findVisibleClustersForUser(2L, List.of(Visibility.PUBLIC)))
                 .thenReturn(List.of(cluster));
-        when(photoRepository.findByClusterId(10L))
-                .thenReturn(List.of(validPublicPhoto, injectedOtherUsersPhoto));
-        when(photoRepository.findById(999L)).thenReturn(Optional.of(privateThumb));
         when(photoRepository.findVisiblePhotosForUser(2L, List.of(Visibility.PUBLIC)))
                 .thenReturn(List.of(validPublicPhoto));
 
@@ -197,9 +186,18 @@ class UserServiceImplTest {
         assertEquals(1, clusters.size());
         UserClusterResponseDto dto = clusters.get(0);
         assertEquals(1, dto.getPhotos().size());
-        assertEquals(101L, dto.getPhotos().get(0).getPhotoId());
+        var photoDto = dto.getPhotos().get(0);
+        assertEquals(101L, photoDto.getPhotoId());
+        assertTrue(photoDto.getIsLocationEdited());
+        assertTrue(photoDto.getIsDateEdited());
+        assertEquals(10.5, photoDto.getOriginalLatitude());
+        assertEquals(76.5, photoDto.getOriginalLongitude());
+        assertEquals("Old Place", photoDto.getOriginalLocationName());
+        assertEquals("2025-12-31T10:00", photoDto.getOriginalTakenAt());
         assertEquals(101L, dto.getThumbnailPhotoId());
         assertEquals("https://cdn/public-thumb.webp", dto.getThumbnailUrl());
+        verify(photoRepository, never()).findByClusterId(anyLong());
+        verify(photoRepository, never()).findById(anyLong());
     }
 
     @Test

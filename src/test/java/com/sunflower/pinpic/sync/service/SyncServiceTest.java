@@ -46,6 +46,9 @@ class SyncServiceTest {
     private jakarta.persistence.EntityManager entityManager;
 
     @Mock
+    private jakarta.persistence.Query lockQuery;
+
+    @Mock
     private com.sunflower.pinpic.device.repository.DeviceRepository deviceRepository;
 
     @InjectMocks
@@ -59,6 +62,9 @@ class SyncServiceTest {
                 .id(123L)
                 .email("test@example.com")
                 .build();
+        lenient().when(entityManager.createNativeQuery(anyString())).thenReturn(lockQuery);
+        lenient().when(lockQuery.setParameter(anyString(), any())).thenReturn(lockQuery);
+        lenient().when(lockQuery.getSingleResult()).thenReturn(null);
     }
 
     @Test
@@ -613,6 +619,61 @@ class SyncServiceTest {
                 Integer.valueOf(1).equals(c.getPrivatePhotoCount()) &&
                 c.getVisibility() == com.sunflower.pinpic.photo.entity.Visibility.PRIVATE &&
                 Long.valueOf(21L).equals(c.getThumbnailPhotoId())
+        ));
+    }
+
+    @Test
+    void testPushMutations_AdvisoryLockFailurePropagates() {
+        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
+        when(lockQuery.getSingleResult()).thenThrow(new RuntimeException("lock failed"));
+
+        var request = SyncPushRequestDto.builder()
+                .deviceId("device-A")
+                .build();
+
+        assertThrows(RuntimeException.class,
+                () -> syncService.pushMutations(request, "test@example.com"));
+        verify(clusterRepository, never()).save(any());
+        verify(photoRepository, never()).save(any());
+    }
+
+    @Test
+    void testPushMutations_LinksPhotoToOfflineCreatedClusterViaLocalClusterId() {
+        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
+
+        when(clusterRepository.save(any())).thenAnswer(invocation -> {
+            Cluster c = invocation.getArgument(0);
+            c.setClusterId(101L);
+            return c;
+        });
+        when(photoRepository.save(any())).thenAnswer(invocation -> {
+            Photo p = invocation.getArgument(0);
+            p.setPhotoId(202L);
+            return p;
+        });
+
+        var request = SyncPushRequestDto.builder()
+                .deviceId("device-A")
+                .clusters(List.of(ClusterSyncDto.builder()
+                        .localId("local-cluster-1")
+                        .globalClusterId(null)
+                        .build()))
+                .photos(List.of(PhotoSyncDto.builder()
+                        .localId("local-photo-1")
+                        .localClusterId("local-cluster-1")
+                        .globalClusterId(null)
+                        .name("linked.jpg")
+                        .build()))
+                .build();
+
+        var response = syncService.pushMutations(request, "test@example.com");
+
+        assertEquals("SUCCESS", response.getStatus());
+        assertEquals(101L, response.getClusterIdMappings().get(0).getGlobalId());
+        assertEquals(202L, response.getPhotoIdMappings().get(0).getGlobalId());
+        verify(photoRepository).save(argThat(photo ->
+                Long.valueOf(101L).equals(photo.getClusterId()) &&
+                "linked.jpg".equals(photo.getName())
         ));
     }
 }
