@@ -6,6 +6,7 @@ import com.sunflower.pinpic.photo.dto.InitiateUploadResponseDto;
 import com.sunflower.pinpic.photo.dto.UserClusterResponseDto;
 import com.sunflower.pinpic.photo.dto.UserPhotoResponseDto;
 import com.sunflower.pinpic.photo.entity.Cluster;
+import com.sunflower.pinpic.photo.entity.Location;
 import com.sunflower.pinpic.photo.entity.Photo;
 import com.sunflower.pinpic.photo.entity.Visibility;
 import com.sunflower.pinpic.photo.repository.ClusterRepository;
@@ -192,13 +193,15 @@ public class UserServiceImpl implements UserService {
         String escapedQuery = escapeLikePattern(query.trim());
         List<User> users = userRepository.searchUsers(escapedQuery, currentUserId, PageRequest.of(0, 50));
 
+        Set<Long> followingIds = (currentUserId != null)
+                ? followerRepository.findAllByFollowerId(currentUserId).stream()
+                        .map(Follower::getFollowingId)
+                        .collect(Collectors.toSet())
+                : Collections.emptySet();
+
         return users.stream().map(user -> {
             UserProfileResponseDto dto = mapToDto(user, false);
-            if (currentUser != null) {
-                dto.setIsFollowing(followerRepository.existsByFollowerIdAndFollowingId(currentUser.getId(), user.getId()));
-            } else {
-                dto.setIsFollowing(false);
-            }
+            dto.setIsFollowing(followingIds.contains(user.getId()));
             return dto;
         }).collect(Collectors.toList());
     }
@@ -243,24 +246,9 @@ public class UserServiceImpl implements UserService {
             return t2.compareTo(t1);
         });
 
-        return photos.stream().map(photo -> UserPhotoResponseDto.builder()
-                .photoId(photo.getPhotoId())
-                .userId(photo.getUserId())
-                .clusterId(photo.getClusterId())
-                .location(photo.getLocation())
-                .name(photo.getName())
-                .photoUrl(photo.getPhotoUrl())
-                .previewUrl(photo.getPreviewUrl())
-                .thumbnailUrl(photo.getThumbnailUrl())
-                .visibility(photo.getVisibility() != null ? photo.getVisibility().name() : null)
-                .takenAt(photo.getTakenAt() != null ? photo.getTakenAt().toString() : null)
-                .isLocationEdited(Boolean.TRUE.equals(photo.getIsLocationEdited()))
-                .isDateEdited(Boolean.TRUE.equals(photo.getIsDateEdited()))
-                .originalLatitude(photo.getOriginalLatitude())
-                .originalLongitude(photo.getOriginalLongitude())
-                .originalLocationName(photo.getOriginalLocationName())
-                .originalTakenAt(photo.getOriginalTakenAt() != null ? photo.getOriginalTakenAt().toString() : null)
-                .build()).collect(Collectors.toList());
+        return photos.stream()
+                .map(photo -> toUserPhotoDto(photo, photo.getClusterId(), photo.getLocation()))
+                .collect(Collectors.toList());
     }
 
     @Override
@@ -279,55 +267,54 @@ public class UserServiceImpl implements UserService {
         }
 
         List<Cluster> clusters = clusterRepository.findVisibleClustersForUser(userId, allowedVisibilities);
+        List<Photo> allVisibleUserPhotos = photoRepository.findVisiblePhotosForUser(userId, allowedVisibilities);
+
+        Map<Long, Photo> visiblePhotosById = new HashMap<>();
+        Map<Long, List<Photo>> visiblePhotosByClusterId = new HashMap<>();
+        for (Photo p : allVisibleUserPhotos) {
+            if (p.getPhotoId() != null) {
+                visiblePhotosById.put(p.getPhotoId(), p);
+            }
+            if (p.getClusterId() != null) {
+                visiblePhotosByClusterId.computeIfAbsent(p.getClusterId(), k -> new ArrayList<>()).add(p);
+            }
+        }
+
         List<UserClusterResponseDto> result = new ArrayList<>();
         Set<Long> processedClusterIds = new HashSet<>();
 
         for (Cluster cluster : clusters) {
             processedClusterIds.add(cluster.getClusterId());
 
-            List<Photo> clusterPhotos = photoRepository.findByClusterId(cluster.getClusterId());
-            List<Photo> visiblePhotos = clusterPhotos.stream()
-                    .filter(p -> userId.equals(p.getUserId()))
-                    .filter(p -> p.getDeletedAt() == null)
-                    .filter(p -> p.getVisibility() != null && allowedVisibilities.contains(p.getVisibility()))
-                    .sorted((p1, p2) -> {
-                        LocalDateTime t1 = p1.getTakenAt() != null ? p1.getTakenAt() : p1.getUploadedAt();
-                        LocalDateTime t2 = p2.getTakenAt() != null ? p2.getTakenAt() : p2.getUploadedAt();
-                        if (t1 == null && t2 == null) return 0;
-                        if (t1 == null) return 1;
-                        if (t2 == null) return -1;
-                        return t2.compareTo(t1);
-                    })
-                    .collect(Collectors.toList());
+            List<Photo> visiblePhotos = new ArrayList<>(
+                    visiblePhotosByClusterId.getOrDefault(cluster.getClusterId(), Collections.emptyList())
+            );
+            visiblePhotos.sort((p1, p2) -> {
+                LocalDateTime t1 = p1.getTakenAt() != null ? p1.getTakenAt() : p1.getUploadedAt();
+                LocalDateTime t2 = p2.getTakenAt() != null ? p2.getTakenAt() : p2.getUploadedAt();
+                if (t1 == null && t2 == null) return 0;
+                if (t1 == null) return 1;
+                if (t2 == null) return -1;
+                return t2.compareTo(t1);
+            });
 
             if (visiblePhotos.isEmpty()) {
                 continue;
             }
 
-            List<UserPhotoResponseDto> photoDtos = visiblePhotos.stream().map(photo ->
-                    UserPhotoResponseDto.builder()
-                            .photoId(photo.getPhotoId())
-                            .userId(photo.getUserId())
-                            .clusterId(photo.getClusterId() != null ? photo.getClusterId() : cluster.getClusterId())
-                            .location(photo.getLocation() != null ? photo.getLocation() : cluster.getLocation())
-                            .name(photo.getName())
-                            .photoUrl(photo.getPhotoUrl())
-                            .previewUrl(photo.getPreviewUrl())
-                            .thumbnailUrl(photo.getThumbnailUrl())
-                            .visibility(photo.getVisibility() != null ? photo.getVisibility().name() : null)
-                            .takenAt(photo.getTakenAt() != null ? photo.getTakenAt().toString() : null)
-                            .build()
-            ).collect(Collectors.toList());
+            List<UserPhotoResponseDto> photoDtos = visiblePhotos.stream()
+                    .map(photo -> toUserPhotoDto(
+                            photo,
+                            photo.getClusterId() != null ? photo.getClusterId() : cluster.getClusterId(),
+                            photo.getLocation() != null ? photo.getLocation() : cluster.getLocation()
+                    ))
+                    .collect(Collectors.toList());
 
             Long thumbnailPhotoId = null;
             String thumbnailUrl = null;
             if (cluster.getThumbnailPhotoId() != null) {
-                Photo thumb = photoRepository.findById(cluster.getThumbnailPhotoId()).orElse(null);
-                if (thumb != null
-                        && userId.equals(thumb.getUserId())
-                        && thumb.getDeletedAt() == null
-                        && thumb.getVisibility() != null
-                        && allowedVisibilities.contains(thumb.getVisibility())) {
+                Photo thumb = visiblePhotosById.get(cluster.getThumbnailPhotoId());
+                if (thumb != null) {
                     thumbnailPhotoId = thumb.getPhotoId();
                     thumbnailUrl = thumb.getThumbnailUrl();
                 }
@@ -350,22 +337,10 @@ public class UserServiceImpl implements UserService {
         }
 
         // Include any geo-tagged photos not in a named cluster
-        List<Photo> allVisibleUserPhotos = photoRepository.findVisiblePhotosForUser(userId, allowedVisibilities);
         for (Photo p : allVisibleUserPhotos) {
             if (p.getLocation() != null && p.getLocation().getLatitude() != null && p.getLocation().getLongitude() != null) {
                 if (p.getClusterId() == null || !processedClusterIds.contains(p.getClusterId())) {
-                    UserPhotoResponseDto photoDto = UserPhotoResponseDto.builder()
-                            .photoId(p.getPhotoId())
-                            .userId(p.getUserId())
-                            .clusterId(p.getClusterId())
-                            .location(p.getLocation())
-                            .name(p.getName())
-                            .photoUrl(p.getPhotoUrl())
-                            .previewUrl(p.getPreviewUrl())
-                            .thumbnailUrl(p.getThumbnailUrl())
-                            .visibility(p.getVisibility() != null ? p.getVisibility().name() : null)
-                            .takenAt(p.getTakenAt() != null ? p.getTakenAt().toString() : null)
-                            .build();
+                    UserPhotoResponseDto photoDto = toUserPhotoDto(p, p.getClusterId(), p.getLocation());
 
                     result.add(UserClusterResponseDto.builder()
                             .clusterId("photo_" + p.getPhotoId())
@@ -382,6 +357,27 @@ public class UserServiceImpl implements UserService {
         }
 
         return result;
+    }
+
+    private UserPhotoResponseDto toUserPhotoDto(Photo photo, Long clusterId, Location location) {
+        return UserPhotoResponseDto.builder()
+                .photoId(photo.getPhotoId())
+                .userId(photo.getUserId())
+                .clusterId(clusterId)
+                .location(location)
+                .name(photo.getName())
+                .photoUrl(photo.getPhotoUrl())
+                .previewUrl(photo.getPreviewUrl())
+                .thumbnailUrl(photo.getThumbnailUrl())
+                .visibility(photo.getVisibility() != null ? photo.getVisibility().name() : null)
+                .takenAt(photo.getTakenAt() != null ? photo.getTakenAt().toString() : null)
+                .isLocationEdited(Boolean.TRUE.equals(photo.getIsLocationEdited()))
+                .isDateEdited(Boolean.TRUE.equals(photo.getIsDateEdited()))
+                .originalLatitude(photo.getOriginalLatitude())
+                .originalLongitude(photo.getOriginalLongitude())
+                .originalLocationName(photo.getOriginalLocationName())
+                .originalTakenAt(photo.getOriginalTakenAt() != null ? photo.getOriginalTakenAt().toString() : null)
+                .build();
     }
 
     @Override
