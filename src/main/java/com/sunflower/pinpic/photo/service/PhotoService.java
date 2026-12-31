@@ -15,7 +15,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -87,20 +89,30 @@ public class PhotoService {
     public void deletePhotos(List<Long> photoIds, String userEmail) {
         if (photoIds == null || photoIds.isEmpty()) return;
 
+        List<Long> validIds = photoIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (validIds.isEmpty()) return;
+
         User user = userRepository.findByEmail(userEmail)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + userEmail));
 
-        List<Photo> photos = photoRepository.findAllById(photoIds);
+        List<Photo> photos = photoRepository.findAllById(validIds);
         acquireUserSyncLock(user.getId());
 
         LocalDateTime now = LocalDateTime.now();
+        List<Photo> toDelete = new ArrayList<>();
         for (Photo photo : photos) {
-            if (user.getId().equals(photo.getUserId())) {
+            if (user.getId().equals(photo.getUserId()) && photo.getDeletedAt() == null) {
                 photo.setDeletedAt(now);
                 photo.setEditedAt(now);
+                toDelete.add(photo);
             }
         }
-        photoRepository.saveAll(photos);
+        if (!toDelete.isEmpty()) {
+            photoRepository.saveAll(toDelete);
+        }
     }
 
     private void acquireUserSyncLock(Long userId) {
