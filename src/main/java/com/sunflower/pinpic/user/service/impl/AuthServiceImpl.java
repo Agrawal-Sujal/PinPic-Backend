@@ -88,7 +88,13 @@ public class AuthServiceImpl implements AuthService {
             throw new ConflictException("Email already in use");
         }
 
+        String name = request.getName() != null ? request.getName().trim() : null;
+        if (name != null && name.isEmpty()) {
+            name = null;
+        }
+
         User user = User.builder()
+                .name(name)
                 .email(email)
                 .password(passwordEncoder.encode(request.getPassword()))
                 .role(Role.USER)
