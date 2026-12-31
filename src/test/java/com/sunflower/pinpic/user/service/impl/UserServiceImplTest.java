@@ -1,5 +1,6 @@
 package com.sunflower.pinpic.user.service.impl;
 
+import com.sunflower.pinpic.photo.dto.InitiateUploadResponseDto;
 import com.sunflower.pinpic.photo.dto.UserClusterResponseDto;
 import com.sunflower.pinpic.photo.entity.Cluster;
 import com.sunflower.pinpic.photo.entity.Location;
@@ -8,6 +9,7 @@ import com.sunflower.pinpic.photo.entity.Visibility;
 import com.sunflower.pinpic.photo.repository.ClusterRepository;
 import com.sunflower.pinpic.photo.repository.PhotoRepository;
 import com.sunflower.pinpic.storage.S3Service;
+import com.sunflower.pinpic.user.dto.ProfilePhotoConfirmResponseDto;
 import com.sunflower.pinpic.user.dto.UserProfileResponseDto;
 import com.sunflower.pinpic.user.entity.Follower;
 import com.sunflower.pinpic.user.entity.User;
@@ -25,7 +27,10 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -191,5 +196,57 @@ class UserServiceImplTest {
         assertEquals(101L, dto.getPhotos().get(0).getPhotoId());
         assertEquals(101L, dto.getThumbnailPhotoId());
         assertEquals("https://cdn/public-thumb.webp", dto.getThumbnailUrl());
+    }
+
+    @Test
+    void initiateProfilePhotoUpload_acceptsExtensionOrFilenameAndRejectsInvalid() {
+        when(userRepository.findByEmail("viewer@example.com")).thenReturn(Optional.of(viewer));
+        when(s3Service.getProfileUploadPresignedUrl(anyString()))
+                .thenAnswer(inv -> "https://upload/" + inv.getArgument(0));
+
+        InitiateUploadResponseDto fromExt = userService.initiateProfilePhotoUpload("viewer@example.com", "PNG");
+        assertTrue(fromExt.getS3Key().matches("^profiles/1/[0-9a-fA-F-]+\\.png$"));
+
+        InitiateUploadResponseDto fromFilename = userService.initiateProfilePhotoUpload("viewer@example.com", "avatar.jpeg");
+        assertTrue(fromFilename.getS3Key().matches("^profiles/1/[0-9a-fA-F-]+\\.jpeg$"));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> userService.initiateProfilePhotoUpload("viewer@example.com", "../etc/passwd"));
+        assertThrows(IllegalArgumentException.class,
+                () -> userService.initiateProfilePhotoUpload("viewer@example.com", "../etc/avatar.png"));
+        assertThrows(IllegalArgumentException.class,
+                () -> userService.initiateProfilePhotoUpload("viewer@example.com", "bad.html"));
+    }
+
+    @Test
+    void confirmProfilePhotoUpload_validatesPrefixTraversalExistenceAndPersistsUrl() {
+        String validKey = "profiles/1/123e4567-e89b-12d3-a456-426614174000.png";
+        String otherUserKey = "profiles/999/123e4567-e89b-12d3-a456-426614174000.png";
+        String traversalKey = "profiles/1/../2/123e4567-e89b-12d3-a456-426614174000.png";
+        String badNameKey = "profiles/1/not-a-uuid.png";
+        String publicUrl = "https://profiles-cdn/" + validKey;
+
+        when(userRepository.findByEmail("viewer@example.com")).thenReturn(Optional.of(viewer));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> userService.confirmProfilePhotoUpload("viewer@example.com", otherUserKey));
+        assertThrows(IllegalArgumentException.class,
+                () -> userService.confirmProfilePhotoUpload("viewer@example.com", traversalKey));
+        assertThrows(IllegalArgumentException.class,
+                () -> userService.confirmProfilePhotoUpload("viewer@example.com", badNameKey));
+
+        when(s3Service.doesProfileObjectExist(validKey)).thenReturn(false);
+        assertThrows(IllegalArgumentException.class,
+                () -> userService.confirmProfilePhotoUpload("viewer@example.com", validKey));
+        verify(userRepository, never()).save(viewer);
+
+        when(s3Service.doesProfileObjectExist(validKey)).thenReturn(true);
+        when(s3Service.getPublicUrlForProfile(validKey)).thenReturn(publicUrl);
+
+        ProfilePhotoConfirmResponseDto res = userService.confirmProfilePhotoUpload("viewer@example.com", validKey);
+
+        assertEquals(publicUrl, res.getPhotoUrl());
+        assertEquals(publicUrl, viewer.getPictureUrl());
+        verify(userRepository).save(viewer);
     }
 }
