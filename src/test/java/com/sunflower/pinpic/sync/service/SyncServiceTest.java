@@ -1,5 +1,6 @@
 package com.sunflower.pinpic.sync.service;
 
+import com.sunflower.pinpic.common.exception.ResourceNotFoundException;
 import com.sunflower.pinpic.photo.entity.Cluster;
 import com.sunflower.pinpic.photo.entity.Photo;
 import com.sunflower.pinpic.photo.repository.ClusterRepository;
@@ -16,6 +17,9 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import org.springframework.security.access.AccessDeniedException;
+
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -61,7 +65,7 @@ class SyncServiceTest {
     void testPullDeltas_UserNotFoundThrowsException() {
         when(userRepository.findByEmail("unknown@example.com")).thenReturn(Optional.empty());
 
-        assertThrows(IllegalArgumentException.class, () ->
+        assertThrows(ResourceNotFoundException.class, () ->
                 syncService.pullDeltas("unknown@example.com", "device-1", 0L, 20)
         );
     }
@@ -283,7 +287,7 @@ class SyncServiceTest {
                 .deviceId("77")
                 .build();
 
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(AccessDeniedException.class,
                 () -> syncService.pushMutations(request, "test@example.com"));
         assertEquals("old", otherDevice.getLastSeenAt());
         verify(deviceRepository, never()).save(any());
@@ -303,7 +307,7 @@ class SyncServiceTest {
                         .build()))
                 .build();
 
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(AccessDeniedException.class,
                 () -> syncService.pushMutations(request, "test@example.com"));
         verify(clusterRepository, never()).save(any());
     }
@@ -322,7 +326,7 @@ class SyncServiceTest {
                         .build()))
                 .build();
 
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(AccessDeniedException.class,
                 () -> syncService.pushMutations(request, "test@example.com"));
         verify(photoRepository, never()).save(any());
     }
@@ -376,5 +380,34 @@ class SyncServiceTest {
 
         verify(clusterRepository).save(any());
         verify(photoRepository).save(any());
+    }
+
+    @Test
+    void testParseDateTime_PreservesUtcAndRejectsInvalid() {
+        assertNull(syncService.parseDateTime(null));
+        assertNull(syncService.parseDateTime("   "));
+
+        assertEquals(
+                LocalDateTime.of(2026, 12, 31, 10, 30, 0),
+                syncService.parseDateTime("2026-12-31T10:30:00Z")
+        );
+        assertEquals(
+                LocalDateTime.of(2026, 12, 31, 5, 0, 0),
+                syncService.parseDateTime("2026-12-31T10:30:00+05:30")
+        );
+        assertEquals(
+                LocalDateTime.of(2026, 12, 31, 10, 30, 0),
+                syncService.parseDateTime("2026-12-31T10:30:00")
+        );
+        assertEquals(
+                LocalDateTime.of(2026, 12, 31, 10, 30, 15),
+                syncService.parseDateTime("2026-12-31 10:30:15")
+        );
+        assertEquals(
+                LocalDateTime.of(2026, 12, 31, 0, 0, 0),
+                syncService.parseDateTime("2026-12-31")
+        );
+
+        assertThrows(IllegalArgumentException.class, () -> syncService.parseDateTime("not-a-date"));
     }
 }

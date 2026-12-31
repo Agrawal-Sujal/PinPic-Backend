@@ -1,5 +1,6 @@
 package com.sunflower.pinpic.photo.service;
 
+import com.sunflower.pinpic.common.exception.ResourceNotFoundException;
 import com.sunflower.pinpic.photo.dto.InitiateUploadRequestDto;
 import com.sunflower.pinpic.photo.dto.PhotoInitiateUploadResponseDto;
 import com.sunflower.pinpic.photo.entity.Photo;
@@ -9,6 +10,7 @@ import com.sunflower.pinpic.user.entity.User;
 import com.sunflower.pinpic.user.repository.UserRepository;
 import jakarta.persistence.EntityManager;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -64,13 +66,13 @@ public class PhotoService {
     @Transactional
     public void deletePhoto(Long photoId, String userEmail) {
         User user = userRepository.findByEmail(userEmail)
-                .orElseThrow(() -> new IllegalArgumentException("User not found: " + userEmail));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + userEmail));
 
         Photo photo = photoRepository.findById(photoId)
-                .orElseThrow(() -> new IllegalArgumentException("Photo not found: " + photoId));
+                .orElseThrow(() -> new ResourceNotFoundException("Photo not found: " + photoId));
 
         if (!user.getId().equals(photo.getUserId())) {
-            throw new IllegalArgumentException("Unauthorized to delete this photo");
+            throw new AccessDeniedException("Unauthorized to delete this photo");
         }
 
         acquireUserSyncLock(user.getId());

@@ -1,5 +1,6 @@
 package com.sunflower.pinpic.photo.service;
 
+import com.sunflower.pinpic.common.exception.ResourceNotFoundException;
 import com.sunflower.pinpic.photo.dto.ClusterDto;
 import com.sunflower.pinpic.photo.entity.Cluster;
 import com.sunflower.pinpic.photo.entity.Photo;
@@ -9,6 +10,7 @@ import com.sunflower.pinpic.user.entity.User;
 import com.sunflower.pinpic.user.repository.UserRepository;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,7 +30,7 @@ public class ClusterService {
     @Transactional
     public ClusterDto saveOrUpdateCluster(ClusterDto dto, String userEmail) {
         User user = userRepository.findByEmail(userEmail)
-                .orElseThrow(() -> new IllegalArgumentException("User not found: " + userEmail));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + userEmail));
 
         LocalDateTime now = LocalDateTime.now();
         Cluster cluster;
@@ -37,7 +39,7 @@ public class ClusterService {
             cluster = clusterRepository.findById(dto.getClusterId()).orElse(null);
             if (cluster != null) {
                 if (!user.getId().equals(cluster.getUserId())) {
-                    throw new IllegalArgumentException("Unauthorized to modify this cluster");
+                    throw new AccessDeniedException("Unauthorized to modify this cluster");
                 }
                 if (dto.getThumbnailPhotoId() != null) {
                     validateThumbnailPhotoOwnership(dto.getThumbnailPhotoId(), user.getId());
@@ -85,7 +87,7 @@ public class ClusterService {
 
     public List<ClusterDto> getUserClusters(String userEmail) {
         User user = userRepository.findByEmail(userEmail)
-                .orElseThrow(() -> new IllegalArgumentException("User not found: " + userEmail));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + userEmail));
 
         return clusterRepository.findByUserIdAndDeletedAtIsNull(user.getId())
                 .stream()
@@ -96,13 +98,13 @@ public class ClusterService {
     @Transactional
     public void deleteCluster(Long clusterId, String userEmail) {
         User user = userRepository.findByEmail(userEmail)
-                .orElseThrow(() -> new IllegalArgumentException("User not found: " + userEmail));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + userEmail));
 
         Cluster cluster = clusterRepository.findById(clusterId)
-                .orElseThrow(() -> new IllegalArgumentException("Cluster not found: " + clusterId));
+                .orElseThrow(() -> new ResourceNotFoundException("Cluster not found: " + clusterId));
 
         if (!user.getId().equals(cluster.getUserId())) {
-            throw new IllegalArgumentException("Unauthorized to delete this cluster");
+            throw new AccessDeniedException("Unauthorized to delete this cluster");
         }
 
         if (cluster.getDeletedAt() != null) {
@@ -119,9 +121,9 @@ public class ClusterService {
 
     private void validateThumbnailPhotoOwnership(Long thumbnailPhotoId, Long userId) {
         Photo thumb = photoRepository.findById(thumbnailPhotoId)
-                .orElseThrow(() -> new IllegalArgumentException("Thumbnail photo not found: " + thumbnailPhotoId));
+                .orElseThrow(() -> new ResourceNotFoundException("Thumbnail photo not found: " + thumbnailPhotoId));
         if (!userId.equals(thumb.getUserId())) {
-            throw new IllegalArgumentException("Unauthorized to use thumbnail photo: " + thumbnailPhotoId);
+            throw new AccessDeniedException("Unauthorized to use thumbnail photo: " + thumbnailPhotoId);
         }
     }
 

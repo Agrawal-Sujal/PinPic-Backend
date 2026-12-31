@@ -1,5 +1,6 @@
 package com.sunflower.pinpic.location.service.impl;
 
+import com.sunflower.pinpic.common.exception.ExternalServiceException;
 import com.sunflower.pinpic.location.dto.LocationSuggestionDto;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -128,7 +129,7 @@ class PhotonLocationSearchServiceImplTest {
         serverHolder[0].expect(requestTo("https://photon.komoot.io/api/?q=Mumbai&limit=6"))
                 .andRespond(withServerError());
 
-        assertThrows(IllegalStateException.class, () -> service.searchLocations("Mumbai", 6));
+        assertThrows(ExternalServiceException.class, () -> service.searchLocations("Mumbai", 6));
         serverHolder[0].verify();
     }
 }

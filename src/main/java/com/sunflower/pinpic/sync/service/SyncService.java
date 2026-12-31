@@ -1,5 +1,6 @@
 package com.sunflower.pinpic.sync.service;
 
+import com.sunflower.pinpic.common.exception.ResourceNotFoundException;
 import com.sunflower.pinpic.device.repository.DeviceRepository;
 import com.sunflower.pinpic.photo.entity.Cluster;
 import com.sunflower.pinpic.photo.entity.Location;
@@ -14,14 +15,17 @@ import com.sunflower.pinpic.user.entity.User;
 import com.sunflower.pinpic.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -47,14 +51,14 @@ public class SyncService {
     @Transactional
     public SyncPushResponseDto pushMutations(SyncPushRequestDto request, String userEmail) {
         User user = userRepository.findByEmail(userEmail)
-                .orElseThrow(() -> new IllegalArgumentException("User not found: " + userEmail));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + userEmail));
 
         String deviceId = request.getDeviceId();
         Long parsedDeviceId = parseLongOrNull(deviceId);
         if (parsedDeviceId != null) {
             deviceRepository.findById(parsedDeviceId).ifPresent(device -> {
                 if (!user.getId().equals(device.getUserId())) {
-                    throw new IllegalArgumentException("Unauthorized to use device " + parsedDeviceId);
+                    throw new AccessDeniedException("Unauthorized to use device " + parsedDeviceId);
                 }
                 device.setLastSeenAt(Instant.now().toString());
                 deviceRepository.save(device);
@@ -84,7 +88,7 @@ public class SyncService {
                         : null;
                 if (cluster != null) {
                     if (!user.getId().equals(cluster.getUserId())) {
-                        throw new IllegalArgumentException("Unauthorized to modify cluster " + clusterId);
+                        throw new AccessDeniedException("Unauthorized to modify cluster " + clusterId);
                     }
                 } else {
                     cluster = Cluster.builder()
@@ -103,9 +107,9 @@ public class SyncService {
                     if (dto.getLocation() != null) cluster.setLocation(dto.getLocation());
                     if (dto.getThumbnailPhotoGlobalId() != null) {
                         Photo thumb = photoRepository.findById(dto.getThumbnailPhotoGlobalId())
-                                .orElseThrow(() -> new IllegalArgumentException("Thumbnail photo not found: " + dto.getThumbnailPhotoGlobalId()));
+                                .orElseThrow(() -> new ResourceNotFoundException("Thumbnail photo not found: " + dto.getThumbnailPhotoGlobalId()));
                         if (!user.getId().equals(thumb.getUserId())) {
-                            throw new IllegalArgumentException("Unauthorized to use thumbnail photo " + dto.getThumbnailPhotoGlobalId());
+                            throw new AccessDeniedException("Unauthorized to use thumbnail photo " + dto.getThumbnailPhotoGlobalId());
                         }
                         cluster.setThumbnailPhotoId(thumb.getPhotoId());
                     }
@@ -141,7 +145,7 @@ public class SyncService {
                         : null;
                 if (photo != null) {
                     if (!user.getId().equals(photo.getUserId())) {
-                        throw new IllegalArgumentException("Unauthorized to modify photo " + photoId);
+                        throw new AccessDeniedException("Unauthorized to modify photo " + photoId);
                     }
                 } else {
                     photo = Photo.builder()
@@ -164,9 +168,9 @@ public class SyncService {
                         photo.setClusterId(null);
                     } else if (dto.getGlobalClusterId() != null) {
                         Cluster targetCluster = clusterRepository.findById(dto.getGlobalClusterId())
-                                .orElseThrow(() -> new IllegalArgumentException("Cluster not found: " + dto.getGlobalClusterId()));
+                                .orElseThrow(() -> new ResourceNotFoundException("Cluster not found: " + dto.getGlobalClusterId()));
                         if (!user.getId().equals(targetCluster.getUserId())) {
-                            throw new IllegalArgumentException("Unauthorized to assign photo to cluster " + dto.getGlobalClusterId());
+                            throw new AccessDeniedException("Unauthorized to assign photo to cluster " + dto.getGlobalClusterId());
                         }
                         photo.setClusterId(targetCluster.getClusterId());
                     }
@@ -261,7 +265,7 @@ public class SyncService {
     @Transactional(readOnly = true)
     public DeltaSyncPullResponseDto pullDeltas(String userEmail, String requestingDeviceId, Long cursor, int limit) {
         User user = userRepository.findByEmail(userEmail)
-                .orElseThrow(() -> new IllegalArgumentException("User not found: " + userEmail));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + userEmail));
 
         long sinceCursor = (cursor != null && cursor > 0L) ? cursor : 0L;
         int pageSize = (limit > 0) ? Math.min(limit, MAX_PULL_LIMIT) : DEFAULT_PULL_LIMIT;
@@ -414,27 +418,34 @@ public class SyncService {
         }
     }
 
-    private LocalDateTime parseDateTime(String dateStr) {
+    LocalDateTime parseDateTime(String dateStr) {
         if (dateStr == null || dateStr.isBlank()) {
-            return LocalDateTime.now();
+            return null;
+        }
+        String trimmed = dateStr.trim();
+        try {
+            return OffsetDateTime.parse(trimmed, DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+                    .withOffsetSameInstant(ZoneOffset.UTC)
+                    .toLocalDateTime();
+        } catch (DateTimeParseException ignored) {
         }
         try {
-            return LocalDateTime.parse(dateStr, DateTimeFormatter.ISO_DATE_TIME);
-        } catch (Exception ignored) {
+            return Instant.parse(trimmed).atZone(ZoneOffset.UTC).toLocalDateTime();
+        } catch (DateTimeParseException ignored) {
         }
         try {
-            return LocalDateTime.parse(dateStr, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
-        } catch (Exception ignored) {
+            return LocalDateTime.parse(trimmed, DateTimeFormatter.ISO_LOCAL_DATE_TIME);
+        } catch (DateTimeParseException ignored) {
         }
         try {
-            return LocalDate.parse(dateStr).atStartOfDay();
-        } catch (Exception ignored) {
+            return LocalDateTime.parse(trimmed, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+        } catch (DateTimeParseException ignored) {
         }
         try {
-            return Instant.parse(dateStr).atZone(ZoneId.systemDefault()).toLocalDateTime();
-        } catch (Exception ignored) {
+            return LocalDate.parse(trimmed).atStartOfDay();
+        } catch (DateTimeParseException ignored) {
         }
-        return LocalDateTime.now();
+        throw new IllegalArgumentException("Invalid date/time format: " + trimmed);
     }
 }
 

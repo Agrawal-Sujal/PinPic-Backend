@@ -1,5 +1,7 @@
 package com.sunflower.pinpic.user.service.impl;
 
+import com.sunflower.pinpic.common.exception.ConflictException;
+import com.sunflower.pinpic.common.exception.ResourceNotFoundException;
 import com.sunflower.pinpic.photo.dto.InitiateUploadResponseDto;
 import com.sunflower.pinpic.photo.dto.UserClusterResponseDto;
 import com.sunflower.pinpic.photo.entity.Cluster;
@@ -10,6 +12,7 @@ import com.sunflower.pinpic.photo.repository.ClusterRepository;
 import com.sunflower.pinpic.photo.repository.PhotoRepository;
 import com.sunflower.pinpic.storage.S3Service;
 import com.sunflower.pinpic.user.dto.ProfilePhotoConfirmResponseDto;
+import com.sunflower.pinpic.user.dto.UpdateProfileRequestDto;
 import com.sunflower.pinpic.user.dto.UserProfileResponseDto;
 import com.sunflower.pinpic.user.entity.Follower;
 import com.sunflower.pinpic.user.entity.User;
@@ -27,6 +30,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -236,7 +240,7 @@ class UserServiceImplTest {
                 () -> userService.confirmProfilePhotoUpload("viewer@example.com", badNameKey));
 
         when(s3Service.doesProfileObjectExist(validKey)).thenReturn(false);
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(ResourceNotFoundException.class,
                 () -> userService.confirmProfilePhotoUpload("viewer@example.com", validKey));
         verify(userRepository, never()).save(viewer);
 
@@ -248,5 +252,82 @@ class UserServiceImplTest {
         assertEquals(publicUrl, res.getPhotoUrl());
         assertEquals(publicUrl, viewer.getPictureUrl());
         verify(userRepository).save(viewer);
+    }
+
+    @Test
+    void follow_usesAtomicCountersAndSkipsDuplicate() {
+        when(userRepository.findByEmail("viewer@example.com")).thenReturn(Optional.of(viewer));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(other));
+        when(followerRepository.existsByFollowerIdAndFollowingId(1L, 2L)).thenReturn(false);
+
+        userService.follow("viewer@example.com", 2L);
+
+        verify(followerRepository).saveAndFlush(any(Follower.class));
+        verify(userRepository).incrementFollowingCount(1L);
+        verify(userRepository).incrementFollowerCount(2L);
+    }
+
+    @Test
+    void follow_duplicateIsNoOp() {
+        when(userRepository.findByEmail("viewer@example.com")).thenReturn(Optional.of(viewer));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(other));
+        when(followerRepository.existsByFollowerIdAndFollowingId(1L, 2L)).thenReturn(true);
+
+        userService.follow("viewer@example.com", 2L);
+
+        verify(followerRepository, never()).saveAndFlush(any());
+        verify(userRepository, never()).incrementFollowingCount(any());
+        verify(userRepository, never()).incrementFollowerCount(any());
+    }
+
+    @Test
+    void unfollow_onlyDecrementsWhenRowDeleted() {
+        when(userRepository.findByEmail("viewer@example.com")).thenReturn(Optional.of(viewer));
+
+        when(followerRepository.deleteByFollowerIdAndFollowingId(1L, 2L)).thenReturn(0);
+        userService.unfollow("viewer@example.com", 2L);
+        verify(userRepository, never()).decrementFollowingCount(any());
+        verify(userRepository, never()).decrementFollowerCount(any());
+
+        when(followerRepository.deleteByFollowerIdAndFollowingId(1L, 2L)).thenReturn(1);
+        userService.unfollow("viewer@example.com", 2L);
+        verify(userRepository).decrementFollowingCount(1L);
+        verify(userRepository).decrementFollowerCount(2L);
+    }
+
+    @Test
+    void updateProfile_nullKeepsExistingAndBlankClears() {
+        User editable = User.builder()
+                .id(1L)
+                .email("viewer@example.com")
+                .name("Viewer")
+                .mobileNumber("1111111111")
+                .locale("en_US")
+                .pictureUrl("https://example.com/pic.png")
+                .build();
+        when(userRepository.findByEmail("viewer@example.com")).thenReturn(Optional.of(editable));
+
+        UpdateProfileRequestDto request = UpdateProfileRequestDto.builder()
+                .name("  Viewer Updated  ")
+                .mobileNumber("")
+                .locale(null)
+                .pictureUrl("   ")
+                .build();
+
+        userService.updateProfile("viewer@example.com", request);
+
+        assertEquals("Viewer Updated", editable.getName());
+        assertNull(editable.getMobileNumber());
+        assertEquals("en_US", editable.getLocale());
+        assertNull(editable.getPictureUrl());
+        verify(userRepository).save(editable);
+    }
+
+    @Test
+    void setUsername_trimsAndThrowsConflictOnDuplicate() {
+        when(userRepository.existsByUsername("viewer_1")).thenReturn(true);
+
+        assertThrows(ConflictException.class, () -> userService.setUsername("viewer@example.com", "  viewer_1  "));
+        verify(userRepository, never()).save(any());
     }
 }

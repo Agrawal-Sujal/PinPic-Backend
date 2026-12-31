@@ -1,5 +1,6 @@
 package com.sunflower.pinpic.device.service.impl;
 
+import com.sunflower.pinpic.common.exception.ResourceNotFoundException;
 import com.sunflower.pinpic.device.dto.DeviceRegistrationRequestDto;
 import com.sunflower.pinpic.device.dto.DeviceResponseDto;
 import com.sunflower.pinpic.device.entity.Device;
@@ -70,7 +71,7 @@ public class DeviceServiceImpl implements DeviceService {
     public DeviceResponseDto getDeviceById(Long deviceId, String userEmail) {
         Long resolvedUserId = resolveAuthenticatedUserId(userEmail);
         Device device = deviceRepository.findById(deviceId)
-                .orElseThrow(() -> new IllegalArgumentException("Device not found with id: " + deviceId));
+                .orElseThrow(() -> new ResourceNotFoundException("Device not found with id: " + deviceId));
         if (!resolvedUserId.equals(device.getUserId())) {
             throw new AccessDeniedException("Unauthorized to access device " + deviceId);
         }

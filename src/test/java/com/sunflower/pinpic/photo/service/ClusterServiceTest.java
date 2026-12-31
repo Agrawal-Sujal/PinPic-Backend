@@ -1,5 +1,6 @@
 package com.sunflower.pinpic.photo.service;
 
+import com.sunflower.pinpic.common.exception.ResourceNotFoundException;
 import com.sunflower.pinpic.photo.dto.ClusterDto;
 import com.sunflower.pinpic.photo.entity.Cluster;
 import com.sunflower.pinpic.photo.entity.Photo;
@@ -17,6 +18,7 @@ import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -133,7 +135,7 @@ class ClusterServiceTest {
         when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
         when(clusterRepository.findById(12L)).thenReturn(Optional.of(otherUsersCluster));
 
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(AccessDeniedException.class,
                 () -> clusterService.deleteCluster(12L, owner.getEmail()));
 
         assertNull(otherUsersCluster.getDeletedAt());
@@ -147,7 +149,7 @@ class ClusterServiceTest {
         when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
         when(clusterRepository.findById(999L)).thenReturn(Optional.empty());
 
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(ResourceNotFoundException.class,
                 () -> clusterService.deleteCluster(999L, owner.getEmail()));
 
         verifyNoInteractions(entityManager);
@@ -226,7 +228,7 @@ class ClusterServiceTest {
         when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
         when(clusterRepository.findById(21L)).thenReturn(Optional.of(other));
 
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(AccessDeniedException.class,
                 () -> clusterService.saveOrUpdateCluster(dto, owner.getEmail()));
 
         verifyNoInteractions(entityManager);
@@ -243,7 +245,7 @@ class ClusterServiceTest {
         when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
         when(photoRepository.findById(50L)).thenReturn(Optional.of(otherPhoto));
 
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(AccessDeniedException.class,
                 () -> clusterService.saveOrUpdateCluster(dto, owner.getEmail()));
 
         verifyNoInteractions(entityManager);

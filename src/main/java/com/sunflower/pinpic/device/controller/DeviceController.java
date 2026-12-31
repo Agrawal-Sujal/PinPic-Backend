@@ -3,6 +3,7 @@ package com.sunflower.pinpic.device.controller;
 import com.sunflower.pinpic.device.dto.DeviceRegistrationRequestDto;
 import com.sunflower.pinpic.device.dto.DeviceResponseDto;
 import com.sunflower.pinpic.device.service.DeviceService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -19,7 +20,7 @@ public class DeviceController {
 
     @PostMapping
     public ResponseEntity<DeviceResponseDto> registerDevice(
-            @RequestBody DeviceRegistrationRequestDto request,
+            @Valid @RequestBody DeviceRegistrationRequestDto request,
             Principal principal
     ) {
         if (principal == null || principal.getName() == null || principal.getName().isBlank()) {

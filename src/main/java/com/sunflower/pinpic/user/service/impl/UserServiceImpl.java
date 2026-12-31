@@ -1,5 +1,7 @@
 package com.sunflower.pinpic.user.service.impl;
 
+import com.sunflower.pinpic.common.exception.ConflictException;
+import com.sunflower.pinpic.common.exception.ResourceNotFoundException;
 import com.sunflower.pinpic.photo.dto.InitiateUploadResponseDto;
 import com.sunflower.pinpic.photo.dto.UserClusterResponseDto;
 import com.sunflower.pinpic.photo.dto.UserPhotoResponseDto;
@@ -18,8 +20,10 @@ import com.sunflower.pinpic.user.repository.FollowerRepository;
 import com.sunflower.pinpic.user.repository.UserRepository;
 import com.sunflower.pinpic.user.service.UserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -36,49 +40,64 @@ public class UserServiceImpl implements UserService {
     private final ClusterRepository clusterRepository;
 
     @Override
+    @Transactional
     public void setUsername(String email, String username) {
-        if (userRepository.existsByUsername(username)) {
-            throw new IllegalArgumentException("Username is already taken");
+        String normalizedUsername = username != null ? username.trim() : null;
+        if (normalizedUsername == null || normalizedUsername.isEmpty()) {
+            throw new IllegalArgumentException("Username cannot be blank");
+        }
+        if (userRepository.existsByUsername(normalizedUsername)) {
+            throw new ConflictException("Username is already taken");
         }
         
         User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
         
-        user.setUsername(username);
+        user.setUsername(normalizedUsername);
         userRepository.save(user);
     }
 
     @Override
     public UserProfileResponseDto getProfile(String email) {
         User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
         return mapToDto(user, true);
     }
 
     @Override
+    @Transactional
     public void updateProfile(String email, UpdateProfileRequestDto requestDto) {
         User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
         
-        user.setName(requestDto.getName());
-        user.setMobileNumber(requestDto.getMobileNumber());
-        user.setLocale(requestDto.getLocale());
-        user.setPictureUrl(requestDto.getPictureUrl());
+        if (requestDto.getName() != null) {
+            user.setName(blankToNull(requestDto.getName()));
+        }
+        if (requestDto.getMobileNumber() != null) {
+            user.setMobileNumber(blankToNull(requestDto.getMobileNumber()));
+        }
+        if (requestDto.getLocale() != null) {
+            user.setLocale(blankToNull(requestDto.getLocale()));
+        }
+        if (requestDto.getPictureUrl() != null) {
+            user.setPictureUrl(blankToNull(requestDto.getPictureUrl()));
+        }
         
         userRepository.save(user);
     }
 
     @Override
+    @Transactional
     public void follow(String email, Long followingId) {
         User followerUser = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
         
         if (followerUser.getId().equals(followingId)) {
             throw new IllegalArgumentException("Cannot follow yourself");
         }
         
         User followingUser = userRepository.findById(followingId)
-                .orElseThrow(() -> new IllegalArgumentException("Following user not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Following user not found"));
                 
         if (followerRepository.existsByFollowerIdAndFollowingId(followerUser.getId(), followingId)) {
             return;
@@ -88,37 +107,29 @@ public class UserServiceImpl implements UserService {
                 .followerId(followerUser.getId())
                 .followingId(followingId)
                 .build();
-        followerRepository.save(follow);
-        
-        followerUser.setFollowingCount(followerUser.getFollowingCount() + 1);
-        followingUser.setFollowerCount(followingUser.getFollowerCount() + 1);
-        
-        userRepository.save(followerUser);
-        userRepository.save(followingUser);
-    }
-
-    @Override
-    public void unfollow(String email, Long followingId) {
-        User followerUser = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
-                
-        Follower follow = followerRepository.findByFollowerIdAndFollowingId(followerUser.getId(), followingId)
-                .orElse(null);
-                
-        if (follow == null) {
+        try {
+            followerRepository.saveAndFlush(follow);
+        } catch (DataIntegrityViolationException ignored) {
             return;
         }
         
-        User followingUser = userRepository.findById(followingId)
-                .orElseThrow(() -> new IllegalArgumentException("Following user not found"));
+        userRepository.incrementFollowingCount(followerUser.getId());
+        userRepository.incrementFollowerCount(followingUser.getId());
+    }
+
+    @Override
+    @Transactional
+    public void unfollow(String email, Long followingId) {
+        User followerUser = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
                 
-        followerRepository.delete(follow);
+        int deleted = followerRepository.deleteByFollowerIdAndFollowingId(followerUser.getId(), followingId);
+        if (deleted == 0) {
+            return;
+        }
         
-        followerUser.setFollowingCount(Math.max(0, followerUser.getFollowingCount() - 1));
-        followingUser.setFollowerCount(Math.max(0, followingUser.getFollowerCount() - 1));
-        
-        userRepository.save(followerUser);
-        userRepository.save(followingUser);
+        userRepository.decrementFollowingCount(followerUser.getId());
+        userRepository.decrementFollowerCount(followingId);
     }
 
     @Override
@@ -195,7 +206,7 @@ public class UserServiceImpl implements UserService {
     @Override
     public UserProfileResponseDto getUserProfileById(String email, Long userId) {
         User targetUser = userRepository.findById(userId)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
         User currentUser = (email != null) ? userRepository.findByEmail(email).orElse(null) : null;
         boolean isSelf = currentUser != null && currentUser.getId().equals(targetUser.getId());
         UserProfileResponseDto dto = mapToDto(targetUser, isSelf);
@@ -208,10 +219,10 @@ public class UserServiceImpl implements UserService {
     @Override
     public List<UserPhotoResponseDto> getUserPhotos(String email, Long userId) {
         User currentUser = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
         userRepository.findById(userId)
-                .orElseThrow(() -> new IllegalArgumentException("Target user not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Target user not found"));
 
         List<Visibility> allowedVisibilities = new ArrayList<>();
         allowedVisibilities.add(Visibility.PUBLIC);
@@ -255,10 +266,10 @@ public class UserServiceImpl implements UserService {
     @Override
     public List<UserClusterResponseDto> getUserClusters(String email, Long userId) {
         User currentUser = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
         userRepository.findById(userId)
-                .orElseThrow(() -> new IllegalArgumentException("Target user not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Target user not found"));
 
         List<Visibility> allowedVisibilities = new ArrayList<>();
         allowedVisibilities.add(Visibility.PUBLIC);
@@ -376,7 +387,7 @@ public class UserServiceImpl implements UserService {
     @Override
     public InitiateUploadResponseDto initiateProfilePhotoUpload(String email, String extension) {
         User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
         if (extension == null || extension.isBlank()
                 || extension.contains("..") || extension.contains("/") || extension.contains("\\")) {
@@ -393,13 +404,13 @@ public class UserServiceImpl implements UserService {
     @Override
     public com.sunflower.pinpic.user.dto.ProfilePhotoConfirmResponseDto confirmProfilePhotoUpload(String email, String s3Key) {
         User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
         if (!S3Service.isValidProfilePhotoKey(user.getId(), s3Key)) {
             throw new IllegalArgumentException("Invalid profile photo key");
         }
         if (!s3Service.doesProfileObjectExist(s3Key)) {
-            throw new IllegalArgumentException("Profile photo object not found");
+            throw new ResourceNotFoundException("Profile photo object not found");
         }
 
         String publicUrl = s3Service.getPublicUrlForProfile(s3Key);
@@ -407,6 +418,11 @@ public class UserServiceImpl implements UserService {
         userRepository.save(user);
 
         return new ProfilePhotoConfirmResponseDto(publicUrl);
+    }
+
+    private String blankToNull(String value) {
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private String escapeLikePattern(String input) {
