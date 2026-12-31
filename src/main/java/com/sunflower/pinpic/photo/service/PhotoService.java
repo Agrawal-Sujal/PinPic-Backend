@@ -32,12 +32,13 @@ public class PhotoService {
     private EntityManager entityManager;
 
     public PhotoInitiateUploadResponseDto initiateUpload(InitiateUploadRequestDto request, Long userId) {
+        String rawName = request != null ? request.getName() : null;
+        String extension = S3Service.extractAllowedImageExtension(rawName);
+        String baseName = S3Service.sanitizeBaseName(rawName);
         String uniqueId = UUID.randomUUID().toString();
-        String safeName = request.getName() != null ? request.getName() : "photo";
-        String baseName = safeName.contains(".") ? safeName.substring(0, safeName.lastIndexOf('.')) : safeName;
 
         // Three S3 object keys grouped under a shared UUID
-        String originalKey = userId + "/original/" + uniqueId + "_" + safeName;
+        String originalKey = userId + "/original/" + uniqueId + "_" + baseName + "." + extension;
         String previewKey = userId + "/preview/" + uniqueId + "_" + baseName + ".webp";
         String thumbnailKey = userId + "/thumbnail/" + uniqueId + "_" + baseName + ".webp";
 

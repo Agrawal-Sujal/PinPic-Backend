@@ -13,6 +13,8 @@ import com.sunflower.pinpic.user.entity.Role;
 import com.sunflower.pinpic.user.entity.User;
 import com.sunflower.pinpic.user.repository.UserRepository;
 import com.sunflower.pinpic.user.service.AuthService;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -21,8 +23,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collections;
+import java.util.Locale;
 
 @Service
+@Slf4j
 public class AuthServiceImpl implements AuthService {
 
     private final UserRepository userRepository;
@@ -31,18 +35,33 @@ public class AuthServiceImpl implements AuthService {
     private final JwtTokenProvider jwtTokenProvider;
     private final GoogleIdTokenVerifier googleVerifier;
 
+    @Autowired
     public AuthServiceImpl(UserRepository userRepository,
                            PasswordEncoder passwordEncoder,
                            AuthenticationManager authenticationManager,
                            JwtTokenProvider jwtTokenProvider,
                            @Value("${google.client.id}") String googleClientId) {
+        this(
+                userRepository,
+                passwordEncoder,
+                authenticationManager,
+                jwtTokenProvider,
+                new GoogleIdTokenVerifier.Builder(new NetHttpTransport(), new GsonFactory())
+                        .setAudience(Collections.singletonList(googleClientId))
+                        .build()
+        );
+    }
+
+    AuthServiceImpl(UserRepository userRepository,
+                    PasswordEncoder passwordEncoder,
+                    AuthenticationManager authenticationManager,
+                    JwtTokenProvider jwtTokenProvider,
+                    GoogleIdTokenVerifier googleVerifier) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.authenticationManager = authenticationManager;
         this.jwtTokenProvider = jwtTokenProvider;
-        this.googleVerifier = new GoogleIdTokenVerifier.Builder(new NetHttpTransport(), new GsonFactory())
-                .setAudience(Collections.singletonList(googleClientId))
-                .build();
+        this.googleVerifier = googleVerifier;
     }
 
     @Override
@@ -77,30 +96,45 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional
     public AuthResponseDto googleSignIn(GoogleSignInRequestDto request) {
+        if (request == null || request.getIdTokenString() == null || request.getIdTokenString().isBlank()) {
+            throw new IllegalArgumentException("Invalid ID token");
+        }
         try {
             GoogleIdToken idToken = googleVerifier.verify(request.getIdTokenString());
-            if (idToken != null) {
-                GoogleIdToken.Payload payload = idToken.getPayload();
-                String email = payload.getEmail();
-
-                User user = userRepository.findByEmail(email).orElseGet(() -> {
-                    // Create new user if doesn't exist
-                    User newUser = User.builder()
-                            .email(email)
-                            .role(Role.USER)
-                            .name(payload.get("name").toString())
-                            .pictureUrl((String) payload.get("picture"))
-                            .build();
-                    return userRepository.save(newUser);
-                });
-
-                String token = jwtTokenProvider.generateToken(user.getEmail());
-                return new AuthResponseDto(token, user.getUsername(),user.getId(),user.getPictureUrl(),user.getEmail());
-            } else {
+            if (idToken == null) {
                 throw new IllegalArgumentException("Invalid ID token");
             }
+            GoogleIdToken.Payload payload = idToken.getPayload();
+            if (!Boolean.TRUE.equals(payload.getEmailVerified())) {
+                throw new IllegalArgumentException("Email is not verified");
+            }
+            String rawEmail = payload.getEmail();
+            if (rawEmail == null || rawEmail.isBlank()) {
+                throw new IllegalArgumentException("Invalid ID token");
+            }
+            String email = rawEmail.trim().toLowerCase(Locale.ROOT);
+            Object rawName = payload.get("name");
+            String name = rawName != null ? rawName.toString().trim() : null;
+            Object rawPicture = payload.get("picture");
+            String pictureUrl = rawPicture != null ? rawPicture.toString() : null;
+
+            User user = userRepository.findByEmail(email).orElseGet(() -> {
+                User newUser = User.builder()
+                        .email(email)
+                        .role(Role.USER)
+                        .name(name)
+                        .pictureUrl(pictureUrl)
+                        .build();
+                return userRepository.save(newUser);
+            });
+
+            String token = jwtTokenProvider.generateToken(user.getEmail());
+            return new AuthResponseDto(token, user.getUsername(), user.getId(), user.getPictureUrl(), user.getEmail());
+        } catch (IllegalArgumentException e) {
+            throw e;
         } catch (Exception e) {
-            throw new IllegalArgumentException("Invalid ID token: " + e.getMessage());
+            log.warn("Google ID token verification failed", e);
+            throw new IllegalArgumentException("Invalid ID token");
         }
     }
 }

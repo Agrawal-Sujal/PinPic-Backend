@@ -377,10 +377,16 @@ public class UserServiceImpl implements UserService {
     public InitiateUploadResponseDto initiateProfilePhotoUpload(String email, String extension) {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
-        
-        String s3Key = "profiles/" + user.getId() + "/" + UUID.randomUUID() + (extension != null ? "." + extension : "");
+
+        if (extension == null || extension.isBlank()
+                || extension.contains("..") || extension.contains("/") || extension.contains("\\")) {
+            throw new IllegalArgumentException("Invalid image file name or extension");
+        }
+        String normalizedExt = S3Service.extractAllowedImageExtension(extension);
+
+        String s3Key = "profiles/" + user.getId() + "/" + UUID.randomUUID() + "." + normalizedExt;
         String presignedUrl = s3Service.getProfileUploadPresignedUrl(s3Key);
-        
+
         return new InitiateUploadResponseDto(s3Key, presignedUrl);
     }
 
@@ -388,9 +394,18 @@ public class UserServiceImpl implements UserService {
     public com.sunflower.pinpic.user.dto.ProfilePhotoConfirmResponseDto confirmProfilePhotoUpload(String email, String s3Key) {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
-        
+
+        if (!S3Service.isValidProfilePhotoKey(user.getId(), s3Key)) {
+            throw new IllegalArgumentException("Invalid profile photo key");
+        }
+        if (!s3Service.doesProfileObjectExist(s3Key)) {
+            throw new IllegalArgumentException("Profile photo object not found");
+        }
+
         String publicUrl = s3Service.getPublicUrlForProfile(s3Key);
-        
+        user.setPictureUrl(publicUrl);
+        userRepository.save(user);
+
         return new ProfilePhotoConfirmResponseDto(publicUrl);
     }
 

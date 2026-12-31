@@ -1,5 +1,7 @@
 package com.sunflower.pinpic.photo.service;
 
+import com.sunflower.pinpic.photo.dto.InitiateUploadRequestDto;
+import com.sunflower.pinpic.photo.dto.PhotoInitiateUploadResponseDto;
 import com.sunflower.pinpic.photo.entity.Photo;
 import com.sunflower.pinpic.photo.repository.PhotoRepository;
 import com.sunflower.pinpic.storage.S3Service;
@@ -121,5 +123,30 @@ class PhotoServiceTest {
         photoService.deletePhotos(List.of(), owner.getEmail());
 
         verifyNoInteractions(userRepository, photoRepository, entityManager);
+    }
+
+    @Test
+    void initiateUpload_sanitizesPathTraversalAndGeneratesSafeKeys() {
+        InitiateUploadRequestDto request = new InitiateUploadRequestDto();
+        request.setName("../../evil/my photo (1).JPG");
+        when(s3Service.getUploadPresignedUrl(anyString())).thenAnswer(inv -> "https://upload/" + inv.getArgument(0));
+        when(s3Service.getPublicUrlForPhoto(anyString())).thenAnswer(inv -> "https://cdn/" + inv.getArgument(0));
+
+        PhotoInitiateUploadResponseDto response = photoService.initiateUpload(request, 42L);
+
+        assertTrue(response.getPhotoUrl().matches("^https://cdn/42/original/[0-9a-fA-F-]+_my_photo_1\\.jpg$"));
+        assertTrue(response.getPreviewUrl().matches("^https://cdn/42/preview/[0-9a-fA-F-]+_my_photo_1\\.webp$"));
+        assertTrue(response.getThumbnailUrl().matches("^https://cdn/42/thumbnail/[0-9a-fA-F-]+_my_photo_1\\.webp$"));
+    }
+
+    @Test
+    void initiateUpload_rejectsUnsupportedExtensions() {
+        for (String name : List.of("shell.sh", "evil.svg", "photo.exe", "noext")) {
+            InitiateUploadRequestDto req = new InitiateUploadRequestDto();
+            req.setName(name);
+            assertThrows(IllegalArgumentException.class,
+                    () -> photoService.initiateUpload(req, 42L));
+        }
+        verifyNoInteractions(s3Service);
     }
 }
