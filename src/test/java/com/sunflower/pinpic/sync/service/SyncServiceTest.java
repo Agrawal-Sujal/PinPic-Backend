@@ -51,6 +51,9 @@ class SyncServiceTest {
     @Mock
     private com.sunflower.pinpic.device.repository.DeviceRepository deviceRepository;
 
+    @Mock
+    private com.sunflower.pinpic.photo.service.ClusterIntegrityHelper clusterIntegrityHelper;
+
     @InjectMocks
     private SyncService syncService;
 
@@ -271,12 +274,12 @@ class SyncServiceTest {
                 Long.valueOf(123L).equals(cluster.getUserId())
         ));
 
-        verify(photoRepository).save(argThat(photo ->
-                photo.getPhotoId() == null &&
-                Long.valueOf(10L).equals(photo.getClusterId()) &&
-                "device-A".equals(photo.getLastModifiedDeviceId()) &&
-                Long.valueOf(123L).equals(photo.getUserId())
-        ));
+        // Unknown non-null globalPhotoId (20L) must be rejected, never inserted
+        verify(photoRepository, never()).save(any());
+        assertNotNull(response.getRejectedPhotos());
+        assertEquals(1, response.getRejectedPhotos().size());
+        assertEquals("PHOTO_NOT_FOUND", response.getRejectedPhotos().get(0).getReason());
+        assertEquals(20L, response.getRejectedPhotos().get(0).getGlobalId());
     }
 
     @Test
@@ -531,21 +534,10 @@ class SyncServiceTest {
     }
 
     @Test
-    void testPushMutations_ReturnsMappingForUnknownGlobalId() {
+    void testPushMutations_RejectsUnknownGlobalId() {
         when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
         when(clusterRepository.findById(999L)).thenReturn(Optional.empty());
         when(photoRepository.findById(888L)).thenReturn(Optional.empty());
-
-        when(clusterRepository.save(any())).thenAnswer(invocation -> {
-            Cluster c = invocation.getArgument(0);
-            c.setClusterId(1001L);
-            return c;
-        });
-        when(photoRepository.save(any())).thenAnswer(invocation -> {
-            Photo p = invocation.getArgument(0);
-            p.setPhotoId(2002L);
-            return p;
-        });
 
         var request = SyncPushRequestDto.builder()
                 .deviceId("device-A")
@@ -562,13 +554,14 @@ class SyncServiceTest {
 
         var response = syncService.pushMutations(request, "test@example.com");
 
-        assertEquals(1, response.getClusterIdMappings().size());
-        assertEquals("c-local", response.getClusterIdMappings().get(0).getLocalId());
-        assertEquals(1001L, response.getClusterIdMappings().get(0).getGlobalId());
-
-        assertEquals(1, response.getPhotoIdMappings().size());
-        assertEquals("p-local", response.getPhotoIdMappings().get(0).getLocalId());
-        assertEquals(2002L, response.getPhotoIdMappings().get(0).getGlobalId());
+        assertTrue(response.getClusterIdMappings().isEmpty());
+        assertTrue(response.getPhotoIdMappings().isEmpty());
+        assertEquals(1, response.getRejectedClusters().size());
+        assertEquals("CLUSTER_NOT_FOUND", response.getRejectedClusters().get(0).getReason());
+        assertEquals(1, response.getRejectedPhotos().size());
+        assertEquals("PHOTO_NOT_FOUND", response.getRejectedPhotos().get(0).getReason());
+        verify(clusterRepository, never()).save(any());
+        verify(photoRepository, never()).save(any());
     }
 
     @Test
@@ -581,25 +574,8 @@ class SyncServiceTest {
                 .clusterId(10L)
                 .visibility(com.sunflower.pinpic.photo.entity.Visibility.PUBLIC)
                 .build();
-        Photo remainingPhoto = Photo.builder()
-                .photoId(21L)
-                .userId(123L)
-                .clusterId(10L)
-                .visibility(com.sunflower.pinpic.photo.entity.Visibility.PRIVATE)
-                .build();
-        Cluster parentCluster = Cluster.builder()
-                .clusterId(10L)
-                .userId(123L)
-                .photoCount(2)
-                .publicPhotoCount(1)
-                .privatePhotoCount(1)
-                .visibility(com.sunflower.pinpic.photo.entity.Visibility.PUBLIC)
-                .thumbnailPhotoId(20L)
-                .build();
 
         when(photoRepository.findById(20L)).thenReturn(Optional.of(deletedPhoto));
-        when(clusterRepository.findById(10L)).thenReturn(Optional.of(parentCluster));
-        when(photoRepository.findByClusterId(10L)).thenReturn(List.of(deletedPhoto, remainingPhoto));
 
         var request = SyncPushRequestDto.builder()
                 .deviceId("device-A")
@@ -612,14 +588,69 @@ class SyncServiceTest {
         syncService.pushMutations(request, "test@example.com");
 
         assertNotNull(deletedPhoto.getDeletedAt());
-        verify(clusterRepository).save(argThat(c ->
-                Long.valueOf(10L).equals(c.getClusterId()) &&
-                Integer.valueOf(1).equals(c.getPhotoCount()) &&
-                Integer.valueOf(0).equals(c.getPublicPhotoCount()) &&
-                Integer.valueOf(1).equals(c.getPrivatePhotoCount()) &&
-                c.getVisibility() == com.sunflower.pinpic.photo.entity.Visibility.PRIVATE &&
-                Long.valueOf(21L).equals(c.getThumbnailPhotoId())
-        ));
+        verify(clusterIntegrityHelper).recalculateClusters(eq(java.util.Set.of(10L)), eq(123L), any());
+    }
+
+    @Test
+    void testPushMutations_RejectsDeletingNonEmptyCluster() {
+        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
+        Cluster nonEmpty = Cluster.builder().clusterId(10L).userId(123L).photoCount(2).build();
+        when(clusterRepository.findById(10L)).thenReturn(Optional.of(nonEmpty));
+        when(clusterIntegrityHelper.hasActivePhotos(10L, 123L)).thenReturn(true);
+
+        var request = SyncPushRequestDto.builder()
+                .deviceId("device-A")
+                .clusters(List.of(ClusterSyncDto.builder()
+                        .globalClusterId(10L)
+                        .isDeleted(true)
+                        .build()))
+                .build();
+
+        var response = syncService.pushMutations(request, "test@example.com");
+        assertNull(nonEmpty.getDeletedAt());
+        assertEquals(1, response.getRejectedClusters().size());
+        assertEquals("CLUSTER_NOT_EMPTY", response.getRejectedClusters().get(0).getReason());
+        verify(clusterRepository, never()).save(any());
+    }
+
+    @Test
+    void testPullDeltas_EmitsUtcZTimestampsAndClearFlags() {
+        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
+        Photo photo = Photo.builder()
+                .photoId(2L)
+                .userId(123L)
+                .name("cleared.jpg")
+                .clusterId(null)
+                .location(null)
+                .takenAt(LocalDateTime.of(2026, 4, 12, 10, 30, 0))
+                .revision(5L)
+                .lastModifiedDeviceId("device-B")
+                .build();
+        Cluster cluster = Cluster.builder()
+                .clusterId(10L)
+                .userId(123L)
+                .thumbnailPhotoId(null)
+                .revision(6L)
+                .lastModifiedDeviceId("device-B")
+                .build();
+
+        when(syncDeltaRepository.findDeltasAfterRevision(123L, 0L, 51))
+                .thenReturn(List.of(
+                        new SyncDeltaEntry(SyncDeltaRepository.ENTITY_PHOTO, 2L, 5L),
+                        new SyncDeltaEntry(SyncDeltaRepository.ENTITY_CLUSTER, 10L, 6L)
+                ));
+        when(photoRepository.findAllById(List.of(2L))).thenReturn(List.of(photo));
+        when(clusterRepository.findAllById(List.of(10L))).thenReturn(List.of(cluster));
+
+        var response = syncService.pullDeltas("test@example.com", "device-A", 0L, 50);
+
+        PhotoDeltaDto p = response.getPhotos().get(0);
+        assertEquals("2026-04-12T10:30:00.000Z", p.getTakenAt());
+        assertTrue(Boolean.TRUE.equals(p.getClusterCleared()));
+        assertTrue(Boolean.TRUE.equals(p.getLocationCleared()));
+
+        ClusterDeltaDto c = response.getClusters().get(0);
+        assertTrue(Boolean.TRUE.equals(c.getThumbnailCleared()));
     }
 
     @Test

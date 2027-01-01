@@ -7,6 +7,7 @@ import com.sunflower.pinpic.photo.dto.PhotoInitiateUploadResponseDto;
 import com.sunflower.pinpic.photo.service.PhotoService;
 import com.sunflower.pinpic.user.entity.User;
 import com.sunflower.pinpic.user.repository.UserRepository;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -24,7 +25,7 @@ public class PhotoController {
     private final com.sunflower.pinpic.user.service.UserService userService;
 
     @PostMapping("/initiate-upload")
-    public ResponseEntity<?> initiateUpload(@RequestBody InitiateUploadRequestDto request, Principal principal) {
+    public ResponseEntity<?> initiateUpload(@Valid @RequestBody InitiateUploadRequestDto request, Principal principal) {
         if (principal == null || principal.getName() == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new ErrorResponseDto("Unauthorized"));
         }

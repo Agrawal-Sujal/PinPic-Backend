@@ -12,5 +12,6 @@ import lombok.NoArgsConstructor;
 public class SyncIdMappingDto {
     private String localId;
     private Long globalId;
+    private Long revision;
 }
 

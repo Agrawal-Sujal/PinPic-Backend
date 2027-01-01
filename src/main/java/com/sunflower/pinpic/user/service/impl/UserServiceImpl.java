@@ -252,6 +252,7 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public List<UserClusterResponseDto> getUserClusters(String email, Long userId) {
         User currentUser = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
@@ -269,12 +270,8 @@ public class UserServiceImpl implements UserService {
         List<Cluster> clusters = clusterRepository.findVisibleClustersForUser(userId, allowedVisibilities);
         List<Photo> allVisibleUserPhotos = photoRepository.findVisiblePhotosForUser(userId, allowedVisibilities);
 
-        Map<Long, Photo> visiblePhotosById = new HashMap<>();
         Map<Long, List<Photo>> visiblePhotosByClusterId = new HashMap<>();
         for (Photo p : allVisibleUserPhotos) {
-            if (p.getPhotoId() != null) {
-                visiblePhotosById.put(p.getPhotoId(), p);
-            }
             if (p.getClusterId() != null) {
                 visiblePhotosByClusterId.computeIfAbsent(p.getClusterId(), k -> new ArrayList<>()).add(p);
             }
@@ -313,7 +310,10 @@ public class UserServiceImpl implements UserService {
             Long thumbnailPhotoId = null;
             String thumbnailUrl = null;
             if (cluster.getThumbnailPhotoId() != null) {
-                Photo thumb = visiblePhotosById.get(cluster.getThumbnailPhotoId());
+                Photo thumb = visiblePhotos.stream()
+                        .filter(p -> cluster.getThumbnailPhotoId().equals(p.getPhotoId()))
+                        .findFirst()
+                        .orElse(null);
                 if (thumb != null) {
                     thumbnailPhotoId = thumb.getPhotoId();
                     thumbnailUrl = thumb.getThumbnailUrl();
@@ -324,6 +324,10 @@ public class UserServiceImpl implements UserService {
                 thumbnailUrl = photoDtos.get(0).getThumbnailUrl();
             }
 
+            Visibility derivedVisibility = visiblePhotos.stream().anyMatch(p -> p.getVisibility() == Visibility.PUBLIC)
+                    ? Visibility.PUBLIC
+                    : Visibility.PRIVATE;
+
             result.add(UserClusterResponseDto.builder()
                     .clusterId(String.valueOf(cluster.getClusterId()))
                     .userId(cluster.getUserId())
@@ -331,16 +335,16 @@ public class UserServiceImpl implements UserService {
                     .thumbnailPhotoId(thumbnailPhotoId)
                     .thumbnailUrl(thumbnailUrl)
                     .photoCount(photoDtos.size())
-                    .visibility(cluster.getVisibility() != null ? cluster.getVisibility() : cluster.calculateVisibility())
+                    .visibility(derivedVisibility)
                     .photos(photoDtos)
                     .build());
         }
 
-        // Include any geo-tagged photos not in a named cluster
+        // Include any geo-tagged photos not in a named active cluster
         for (Photo p : allVisibleUserPhotos) {
             if (p.getLocation() != null && p.getLocation().getLatitude() != null && p.getLocation().getLongitude() != null) {
                 if (p.getClusterId() == null || !processedClusterIds.contains(p.getClusterId())) {
-                    UserPhotoResponseDto photoDto = toUserPhotoDto(p, p.getClusterId(), p.getLocation());
+                    UserPhotoResponseDto photoDto = toUserPhotoDto(p, null, p.getLocation());
 
                     result.add(UserClusterResponseDto.builder()
                             .clusterId("photo_" + p.getPhotoId())

@@ -18,6 +18,8 @@ public class ClusterSyncDto {
     private Long globalClusterId;
     private Location location;
     private Long thumbnailPhotoGlobalId;
+    @Size(max = 64, message = "thumbnailPhotoLocalId must be at most 64 characters")
+    private String thumbnailPhotoLocalId;
     private Integer photoCount;
     private Visibility visibility;
     private Integer publicPhotoCount;

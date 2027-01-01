@@ -39,6 +39,9 @@ class PhotoServiceTest {
     private S3Service s3Service;
 
     @Mock
+    private ClusterIntegrityHelper clusterIntegrityHelper;
+
+    @Mock
     private EntityManager entityManager;
 
     @Mock
@@ -75,13 +78,15 @@ class PhotoServiceTest {
 
         InOrder inOrder = inOrder(lockQuery, photoRepository);
         inOrder.verify(lockQuery).getSingleResult();
+        inOrder.verify(photoRepository).findById(1L);
         inOrder.verify(photoRepository).save(photo);
         assertNotNull(photo.getDeletedAt());
         assertNotNull(photo.getEditedAt());
+        assertNull(photo.getLastModifiedDeviceId());
     }
 
     @Test
-    void deletePhoto_unauthorizedUser_throwsWithoutLock() {
+    void deletePhoto_unauthorizedUser_throws() {
         Photo other = Photo.builder()
                 .photoId(2L)
                 .userId(99L)
@@ -89,12 +94,15 @@ class PhotoServiceTest {
 
         when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
         when(photoRepository.findById(2L)).thenReturn(Optional.of(other));
+        when(entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))"))
+                .thenReturn(lockQuery);
+        when(lockQuery.setParameter("lockKey", "42")).thenReturn(lockQuery);
+        when(lockQuery.getSingleResult()).thenReturn(null);
 
         assertThrows(AccessDeniedException.class,
                 () -> photoService.deletePhoto(2L, owner.getEmail()));
 
         assertNull(other.getDeletedAt());
-        verifyNoInteractions(entityManager);
         verify(photoRepository, never()).save(any());
     }
 

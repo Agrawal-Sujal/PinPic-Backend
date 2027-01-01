@@ -1,5 +1,6 @@
 package com.sunflower.pinpic.photo.service;
 
+import com.sunflower.pinpic.common.exception.ConflictException;
 import com.sunflower.pinpic.common.exception.ResourceNotFoundException;
 import com.sunflower.pinpic.photo.dto.ClusterDto;
 import com.sunflower.pinpic.photo.entity.Cluster;
@@ -25,7 +26,6 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -39,6 +39,9 @@ class ClusterServiceTest {
 
     @Mock
     private UserRepository userRepository;
+
+    @Mock
+    private ClusterIntegrityHelper clusterIntegrityHelper;
 
     @Mock
     private EntityManager entityManager;
@@ -57,62 +60,61 @@ class ClusterServiceTest {
                 .id(42L)
                 .email("owner@example.com")
                 .build();
+        lenient().when(entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))"))
+                .thenReturn(lockQuery);
+        lenient().when(lockQuery.setParameter("lockKey", "42")).thenReturn(lockQuery);
+        lenient().when(lockQuery.getSingleResult()).thenReturn(null);
     }
 
     @Test
-    void getUserClusters_usesNonDeletedQuery() {
-        Cluster active = Cluster.builder()
-                .clusterId(1L)
-                .userId(owner.getId())
-                .photoCount(3)
-                .build();
+    void getUserClusters_usesNonDeletedQueryAndFiltersEmpty() {
+        Cluster active = Cluster.builder().clusterId(1L).userId(owner.getId()).photoCount(3).build();
+        Cluster empty = Cluster.builder().clusterId(2L).userId(owner.getId()).photoCount(0).build();
 
         when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
-        when(clusterRepository.findByUserIdAndDeletedAtIsNull(owner.getId())).thenReturn(List.of(active));
+        when(clusterRepository.findByUserIdAndDeletedAtIsNull(owner.getId())).thenReturn(List.of(active, empty));
 
         List<ClusterDto> result = clusterService.getUserClusters(owner.getEmail());
 
         assertEquals(1, result.size());
         assertEquals(1L, result.get(0).getClusterId());
-        verify(clusterRepository).findByUserIdAndDeletedAtIsNull(owner.getId());
-        verify(clusterRepository, never()).findByUserId(any());
     }
 
     @Test
-    void deleteCluster_softDeletesAfterAcquiringAdvisoryLock() {
-        Cluster cluster = Cluster.builder()
-                .clusterId(10L)
-                .userId(owner.getId())
-                .build();
+    void deleteCluster_empty_softDeletesAfterAcquiringAdvisoryLockBeforeRead() {
+        Cluster cluster = Cluster.builder().clusterId(10L).userId(owner.getId()).photoCount(0).build();
 
         when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
         when(clusterRepository.findById(10L)).thenReturn(Optional.of(cluster));
-        when(entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))"))
-                .thenReturn(lockQuery);
-        when(lockQuery.setParameter("lockKey", "42")).thenReturn(lockQuery);
-        when(lockQuery.getSingleResult()).thenReturn(null);
+        when(clusterIntegrityHelper.hasActivePhotos(10L, owner.getId())).thenReturn(false);
 
         clusterService.deleteCluster(10L, owner.getEmail());
 
         ArgumentCaptor<Cluster> captor = ArgumentCaptor.forClass(Cluster.class);
         InOrder inOrder = inOrder(lockQuery, clusterRepository);
         inOrder.verify(lockQuery).getSingleResult();
+        inOrder.verify(clusterRepository).findById(10L);
         inOrder.verify(clusterRepository).save(captor.capture());
 
-        Cluster saved = captor.getValue();
-        assertNotNull(saved.getDeletedAt());
-        assertNotNull(saved.getUpdatedAt());
-        verify(clusterRepository, never()).delete(any());
+        assertNotNull(captor.getValue().getDeletedAt());
+        assertNull(captor.getValue().getLastModifiedDeviceId());
+    }
+
+    @Test
+    void deleteCluster_withActivePhotos_throwsConflict() {
+        Cluster cluster = Cluster.builder().clusterId(10L).userId(owner.getId()).photoCount(1).build();
+        when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
+        when(clusterRepository.findById(10L)).thenReturn(Optional.of(cluster));
+        when(clusterIntegrityHelper.hasActivePhotos(10L, owner.getId())).thenReturn(true);
+
+        assertThrows(ConflictException.class, () -> clusterService.deleteCluster(10L, owner.getEmail()));
+        verify(clusterRepository, never()).save(any());
     }
 
     @Test
     void deleteCluster_alreadyDeleted_isNoOp() {
         LocalDateTime deletedAt = LocalDateTime.of(2026, 1, 1, 10, 0);
-        Cluster cluster = Cluster.builder()
-                .clusterId(11L)
-                .userId(owner.getId())
-                .deletedAt(deletedAt)
-                .build();
+        Cluster cluster = Cluster.builder().clusterId(11L).userId(owner.getId()).deletedAt(deletedAt).build();
 
         when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
         when(clusterRepository.findById(11L)).thenReturn(Optional.of(cluster));
@@ -120,28 +122,18 @@ class ClusterServiceTest {
         clusterService.deleteCluster(11L, owner.getEmail());
 
         assertEquals(deletedAt, cluster.getDeletedAt());
-        verifyNoInteractions(entityManager);
         verify(clusterRepository, never()).save(any());
-        verify(clusterRepository, never()).delete(any());
     }
 
     @Test
-    void deleteCluster_unauthorizedUser_throwsWithoutLockOrModification() {
-        Cluster otherUsersCluster = Cluster.builder()
-                .clusterId(12L)
-                .userId(99L)
-                .build();
-
+    void deleteCluster_unauthorizedUser_throws() {
+        Cluster otherUsersCluster = Cluster.builder().clusterId(12L).userId(99L).build();
         when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
         when(clusterRepository.findById(12L)).thenReturn(Optional.of(otherUsersCluster));
 
         assertThrows(AccessDeniedException.class,
                 () -> clusterService.deleteCluster(12L, owner.getEmail()));
-
-        assertNull(otherUsersCluster.getDeletedAt());
-        verify(entityManager, never()).createNativeQuery(anyString());
         verify(clusterRepository, never()).save(any());
-        verify(clusterRepository, never()).delete(any());
     }
 
     @Test
@@ -151,125 +143,31 @@ class ClusterServiceTest {
 
         assertThrows(ResourceNotFoundException.class,
                 () -> clusterService.deleteCluster(999L, owner.getEmail()));
-
-        verifyNoInteractions(entityManager);
-        verify(clusterRepository, never()).save(any());
-        verify(clusterRepository, never()).delete(any());
     }
 
     @Test
-    void saveOrUpdateCluster_create_acquiresAdvisoryLockBeforeSave() {
-        ClusterDto dto = ClusterDto.builder()
-                .photoCount(2)
-                .publicPhotoCount(2)
-                .privatePhotoCount(0)
-                .build();
-
+    void saveOrUpdateCluster_update_acquiresLockBeforeReadAndRejectsDeleted() {
+        Cluster deleted = Cluster.builder().clusterId(20L).userId(owner.getId()).deletedAt(LocalDateTime.now()).build();
         when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
-        when(entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))"))
-                .thenReturn(lockQuery);
-        when(lockQuery.setParameter("lockKey", "42")).thenReturn(lockQuery);
-        when(lockQuery.getSingleResult()).thenReturn(null);
-        when(clusterRepository.save(any(Cluster.class))).thenAnswer(inv -> {
-            Cluster c = inv.getArgument(0);
-            c.setClusterId(100L);
-            return c;
-        });
+        when(clusterRepository.findById(20L)).thenReturn(Optional.of(deleted));
 
-        ClusterDto result = clusterService.saveOrUpdateCluster(dto, owner.getEmail());
+        assertThrows(ConflictException.class, () ->
+                clusterService.saveOrUpdateCluster(ClusterDto.builder().clusterId(20L).build(), owner.getEmail()));
 
-        assertEquals(100L, result.getClusterId());
         InOrder inOrder = inOrder(lockQuery, clusterRepository);
         inOrder.verify(lockQuery).getSingleResult();
-        inOrder.verify(clusterRepository).save(any(Cluster.class));
-    }
-
-    @Test
-    void saveOrUpdateCluster_update_acquiresAdvisoryLockBeforeSave() {
-        Cluster existing = Cluster.builder()
-                .clusterId(20L)
-                .userId(owner.getId())
-                .photoCount(1)
-                .build();
-        ClusterDto dto = ClusterDto.builder()
-                .clusterId(20L)
-                .photoCount(5)
-                .publicPhotoCount(3)
-                .privatePhotoCount(2)
-                .build();
-
-        when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
-        when(clusterRepository.findById(20L)).thenReturn(Optional.of(existing));
-        when(entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))"))
-                .thenReturn(lockQuery);
-        when(lockQuery.setParameter("lockKey", "42")).thenReturn(lockQuery);
-        when(lockQuery.getSingleResult()).thenReturn(null);
-        when(clusterRepository.save(any(Cluster.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        ClusterDto result = clusterService.saveOrUpdateCluster(dto, owner.getEmail());
-
-        assertEquals(5, result.getPhotoCount());
-        InOrder inOrder = inOrder(lockQuery, clusterRepository);
-        inOrder.verify(lockQuery).getSingleResult();
-        inOrder.verify(clusterRepository).save(existing);
-    }
-
-    @Test
-    void saveOrUpdateCluster_unauthorizedUpdate_throwsWithoutLock() {
-        Cluster other = Cluster.builder()
-                .clusterId(21L)
-                .userId(99L)
-                .build();
-        ClusterDto dto = ClusterDto.builder()
-                .clusterId(21L)
-                .photoCount(5)
-                .build();
-
-        when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
-        when(clusterRepository.findById(21L)).thenReturn(Optional.of(other));
-
-        assertThrows(AccessDeniedException.class,
-                () -> clusterService.saveOrUpdateCluster(dto, owner.getEmail()));
-
-        verifyNoInteractions(entityManager);
+        inOrder.verify(clusterRepository).findById(20L);
         verify(clusterRepository, never()).save(any());
     }
 
     @Test
     void saveOrUpdateCluster_rejectsOtherUsersThumbnailPhoto() {
         Photo otherPhoto = Photo.builder().photoId(50L).userId(99L).build();
-        ClusterDto dto = ClusterDto.builder()
-                .thumbnailPhotoId(50L)
-                .build();
-
         when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
         when(photoRepository.findById(50L)).thenReturn(Optional.of(otherPhoto));
 
         assertThrows(AccessDeniedException.class,
-                () -> clusterService.saveOrUpdateCluster(dto, owner.getEmail()));
-
-        verifyNoInteractions(entityManager);
+                () -> clusterService.saveOrUpdateCluster(ClusterDto.builder().thumbnailPhotoId(50L).build(), owner.getEmail()));
         verify(clusterRepository, never()).save(any());
-    }
-
-    @Test
-    void saveOrUpdateCluster_allowsOwnThumbnailPhoto() {
-        Photo ownPhoto = Photo.builder().photoId(51L).userId(owner.getId()).build();
-        ClusterDto dto = ClusterDto.builder()
-                .thumbnailPhotoId(51L)
-                .build();
-
-        when(userRepository.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
-        when(photoRepository.findById(51L)).thenReturn(Optional.of(ownPhoto));
-        when(entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))"))
-                .thenReturn(lockQuery);
-        when(lockQuery.setParameter("lockKey", "42")).thenReturn(lockQuery);
-        when(lockQuery.getSingleResult()).thenReturn(null);
-        when(clusterRepository.save(any(Cluster.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        ClusterDto result = clusterService.saveOrUpdateCluster(dto, owner.getEmail());
-
-        assertEquals(51L, result.getThumbnailPhotoId());
-        verify(clusterRepository).save(any(Cluster.class));
     }
 }

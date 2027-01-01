@@ -9,11 +9,24 @@ import org.springframework.stereotype.Repository;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface PhotoRepository extends JpaRepository<Photo, Long> {
     List<Photo> findByUserId(Long userId);
     List<Photo> findByClusterId(Long clusterId);
+
+    @Query("SELECT p FROM Photo p WHERE p.clusterId = :clusterId AND p.userId = :userId AND p.deletedAt IS NULL ORDER BY COALESCE(p.takenAt, p.uploadedAt) DESC, p.photoId DESC")
+    List<Photo> findActiveByClusterIdAndUserIdOrdered(
+        @Param("clusterId") Long clusterId,
+        @Param("userId") Long userId
+    );
+
+    Optional<Photo> findByUserIdAndCreatedDeviceIdAndClientLocalId(
+        Long userId,
+        String createdDeviceId,
+        String clientLocalId
+    );
 
     @Query("SELECT p FROM Photo p WHERE p.userId = :userId AND p.deletedAt IS NULL AND p.visibility IN :visibilities")
     List<Photo> findVisiblePhotosForUser(

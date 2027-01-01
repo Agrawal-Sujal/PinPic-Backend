@@ -15,9 +15,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -31,6 +34,9 @@ public class PhotoService {
 
     @Autowired
     private S3Service s3Service;
+
+    @Autowired
+    private ClusterIntegrityHelper clusterIntegrityHelper;
 
     @Autowired
     private EntityManager entityManager;
@@ -70,6 +76,8 @@ public class PhotoService {
         User user = userRepository.findByEmail(userEmail)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + userEmail));
 
+        acquireUserSyncLock(user.getId());
+
         Photo photo = photoRepository.findById(photoId)
                 .orElseThrow(() -> new ResourceNotFoundException("Photo not found: " + photoId));
 
@@ -77,12 +85,19 @@ public class PhotoService {
             throw new AccessDeniedException("Unauthorized to delete this photo");
         }
 
-        acquireUserSyncLock(user.getId());
+        if (photo.getDeletedAt() != null) {
+            return;
+        }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         photo.setDeletedAt(now);
         photo.setEditedAt(now);
+        photo.setLastModifiedDeviceId(null);
         photoRepository.save(photo);
+
+        if (photo.getClusterId() != null) {
+            clusterIntegrityHelper.recalculateClusters(Set.of(photo.getClusterId()), user.getId(), now);
+        }
     }
 
     @Transactional
@@ -96,22 +111,29 @@ public class PhotoService {
         if (validIds.isEmpty()) return;
 
         User user = userRepository.findByEmail(userEmail)
-                .orElseThrow(() -> new IllegalArgumentException("User not found: " + userEmail));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + userEmail));
 
-        List<Photo> photos = photoRepository.findAllById(validIds);
         acquireUserSyncLock(user.getId());
 
-        LocalDateTime now = LocalDateTime.now();
+        List<Photo> photos = photoRepository.findAllById(validIds);
+
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         List<Photo> toDelete = new ArrayList<>();
+        Set<Long> affectedClusterIds = new LinkedHashSet<>();
         for (Photo photo : photos) {
             if (user.getId().equals(photo.getUserId()) && photo.getDeletedAt() == null) {
                 photo.setDeletedAt(now);
                 photo.setEditedAt(now);
+                photo.setLastModifiedDeviceId(null);
                 toDelete.add(photo);
+                if (photo.getClusterId() != null) {
+                    affectedClusterIds.add(photo.getClusterId());
+                }
             }
         }
         if (!toDelete.isEmpty()) {
             photoRepository.saveAll(toDelete);
+            clusterIntegrityHelper.recalculateClusters(affectedClusterIds, user.getId(), now);
         }
     }
 

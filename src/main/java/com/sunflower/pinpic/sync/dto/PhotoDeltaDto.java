@@ -36,4 +36,8 @@ public class PhotoDeltaDto {
     private Long size;
     private Long previewSize;
     private Long thumbnailSize;
+    private Boolean clusterCleared;
+    private Boolean locationCleared;
+    private Boolean originalLocationCleared;
+    private Boolean originalTakenAtCleared;
 }
