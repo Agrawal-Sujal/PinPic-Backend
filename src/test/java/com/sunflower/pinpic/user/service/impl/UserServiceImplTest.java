@@ -1,9 +1,11 @@
 package com.sunflower.pinpic.user.service.impl;
 
+import com.sunflower.pinpic.common.dto.PagedResponseDto;
 import com.sunflower.pinpic.common.exception.ConflictException;
 import com.sunflower.pinpic.common.exception.ResourceNotFoundException;
 import com.sunflower.pinpic.photo.dto.InitiateUploadResponseDto;
 import com.sunflower.pinpic.photo.dto.UserClusterResponseDto;
+import com.sunflower.pinpic.photo.dto.UserPhotoResponseDto;
 import com.sunflower.pinpic.photo.entity.Cluster;
 import com.sunflower.pinpic.photo.entity.Location;
 import com.sunflower.pinpic.photo.entity.Photo;
@@ -23,6 +25,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 
 import java.time.LocalDateTime;
@@ -319,6 +323,57 @@ class UserServiceImplTest {
         assertEquals("en_US", editable.getLocale());
         assertNull(editable.getPictureUrl());
         verify(userRepository).save(editable);
+    }
+
+    @Test
+    void getUserPhotos_returnsPagedMetadataAndClampsBounds() {
+        Photo p1 = Photo.builder()
+                .photoId(201L)
+                .userId(2L)
+                .visibility(Visibility.PUBLIC)
+                .photoUrl("https://cdn/201.jpg")
+                .takenAt(LocalDateTime.of(2026, 2, 1, 12, 0))
+                .build();
+
+        when(userRepository.findByEmail("viewer@example.com")).thenReturn(Optional.of(viewer));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(other));
+
+        Page<Photo> pageResult = new PageImpl<>(List.of(p1), PageRequest.of(0, 100), 150);
+        when(photoRepository.findVisiblePhotosForUserPaged(
+                eq(2L),
+                eq(List.of(Visibility.PUBLIC)),
+                eq(PageRequest.of(0, 100))
+        )).thenReturn(pageResult);
+
+        PagedResponseDto<UserPhotoResponseDto> res = userService.getUserPhotos("viewer@example.com", 2L, -3, 500);
+
+        assertEquals(1, res.getContent().size());
+        assertEquals(201L, res.getContent().get(0).getPhotoId());
+        assertEquals(0, res.getPage());
+        assertEquals(100, res.getSize());
+        assertEquals(150L, res.getTotalElements());
+        assertEquals(2, res.getTotalPages());
+        assertTrue(res.isHasNext());
+    }
+
+    @Test
+    void getUserPhotos_includesPrivateForSelfAndClampsMinSize() {
+        when(userRepository.findByEmail("viewer@example.com")).thenReturn(Optional.of(viewer));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(viewer));
+
+        Page<Photo> emptyPage = new PageImpl<>(List.of(), PageRequest.of(1, 1), 1);
+        when(photoRepository.findVisiblePhotosForUserPaged(
+                eq(1L),
+                eq(List.of(Visibility.PUBLIC, Visibility.PRIVATE)),
+                eq(PageRequest.of(1, 1))
+        )).thenReturn(emptyPage);
+
+        PagedResponseDto<UserPhotoResponseDto> res = userService.getUserPhotos("viewer@example.com", 1L, 1, 0);
+
+        assertTrue(res.getContent().isEmpty());
+        assertEquals(1, res.getPage());
+        assertEquals(1, res.getSize());
+        assertFalse(res.isHasNext());
     }
 
     @Test

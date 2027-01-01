@@ -17,7 +17,7 @@ public interface UserService {
     List<UserProfileResponseDto> getFollowings(String email, Long userId);
     List<UserProfileResponseDto> searchUsers(String email, String query);
     UserProfileResponseDto getUserProfileById(String email, Long userId);
-    List<com.sunflower.pinpic.photo.dto.UserPhotoResponseDto> getUserPhotos(String email, Long userId);
+    com.sunflower.pinpic.common.dto.PagedResponseDto<com.sunflower.pinpic.photo.dto.UserPhotoResponseDto> getUserPhotos(String email, Long userId, int page, int size);
 
     List<com.sunflower.pinpic.photo.dto.UserClusterResponseDto> getUserClusters(String email, Long userId);
     

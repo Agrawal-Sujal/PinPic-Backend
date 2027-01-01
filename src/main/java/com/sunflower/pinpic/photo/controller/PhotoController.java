@@ -58,14 +58,6 @@ public class PhotoController {
         return ResponseEntity.ok().build();
     }
 
-    @GetMapping("/user/{userId}")
-    public ResponseEntity<java.util.List<com.sunflower.pinpic.photo.dto.UserPhotoResponseDto>> getUserPhotos(@PathVariable Long userId, Principal principal) {
-        if (principal == null || principal.getName() == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-        }
-        return ResponseEntity.ok(userService.getUserPhotos(principal.getName(), userId));
-    }
-
     @GetMapping("/user/{userId}/clusters")
     public ResponseEntity<java.util.List<com.sunflower.pinpic.photo.dto.UserClusterResponseDto>> getUserClusters(@PathVariable Long userId, Principal principal) {
         if (principal == null || principal.getName() == null) {
