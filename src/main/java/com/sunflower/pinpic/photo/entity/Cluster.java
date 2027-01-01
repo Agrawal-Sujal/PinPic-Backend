@@ -54,6 +54,12 @@ public class Cluster {
     @Column(length = 64)
     private String lastModifiedDeviceId;
 
+    @Column(length = 64)
+    private String createdDeviceId;
+
+    @Column(length = 64)
+    private String clientLocalId;
+
     public Visibility calculateVisibility() {
         if (publicPhotoCount != null && publicPhotoCount > 0) {
             return Visibility.PUBLIC;

@@ -2,6 +2,7 @@ package com.sunflower.pinpic.photo.controller;
 
 import com.sunflower.pinpic.photo.dto.ClusterDto;
 import com.sunflower.pinpic.photo.service.ClusterService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -18,7 +19,7 @@ public class ClusterController {
     private final ClusterService clusterService;
 
     @PostMapping
-    public ResponseEntity<ClusterDto> saveOrUpdateCluster(@RequestBody ClusterDto dto, Principal principal) {
+    public ResponseEntity<ClusterDto> saveOrUpdateCluster(@Valid @RequestBody ClusterDto dto, Principal principal) {
         if (principal == null || principal.getName() == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }

@@ -86,4 +86,10 @@ public class Photo {
 
     @Column(length = 64)
     private String lastModifiedDeviceId;
+
+    @Column(length = 64)
+    private String createdDeviceId;
+
+    @Column(length = 64)
+    private String clientLocalId;
 }

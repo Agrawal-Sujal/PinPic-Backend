@@ -16,4 +16,6 @@ public class SyncPushResponseDto {
     private String message;
     private List<SyncIdMappingDto> clusterIdMappings;
     private List<SyncIdMappingDto> photoIdMappings;
+    private List<SyncRejectionDto> rejectedClusters;
+    private List<SyncRejectionDto> rejectedPhotos;
 }

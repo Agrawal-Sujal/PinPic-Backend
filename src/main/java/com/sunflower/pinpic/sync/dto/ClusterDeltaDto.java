@@ -24,4 +24,5 @@ public class ClusterDeltaDto {
     private Visibility visibility;
     private Integer publicPhotoCount;
     private Integer privatePhotoCount;
+    private Boolean thumbnailCleared;
 }
