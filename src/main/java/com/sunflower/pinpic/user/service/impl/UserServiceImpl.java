@@ -1,5 +1,6 @@
 package com.sunflower.pinpic.user.service.impl;
 
+import com.sunflower.pinpic.common.dto.PagedResponseDto;
 import com.sunflower.pinpic.common.exception.ConflictException;
 import com.sunflower.pinpic.common.exception.ResourceNotFoundException;
 import com.sunflower.pinpic.photo.dto.InitiateUploadResponseDto;
@@ -22,6 +23,7 @@ import com.sunflower.pinpic.user.repository.UserRepository;
 import com.sunflower.pinpic.user.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -219,8 +221,11 @@ public class UserServiceImpl implements UserService {
         return dto;
     }
 
+    private static final int MAX_USER_PHOTOS_PAGE_SIZE = 100;
+
     @Override
-    public List<UserPhotoResponseDto> getUserPhotos(String email, Long userId) {
+    @Transactional(readOnly = true)
+    public PagedResponseDto<UserPhotoResponseDto> getUserPhotos(String email, Long userId, int page, int size) {
         User currentUser = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
@@ -234,21 +239,19 @@ public class UserServiceImpl implements UserService {
             allowedVisibilities.add(Visibility.PRIVATE);
         }
 
-        List<Photo> photos = photoRepository.findVisiblePhotosForUser(userId, allowedVisibilities);
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), MAX_USER_PHOTOS_PAGE_SIZE);
 
-        // Sort descending by takenAt, then uploadedAt
-        photos.sort((p1, p2) -> {
-            LocalDateTime t1 = p1.getTakenAt() != null ? p1.getTakenAt() : p1.getUploadedAt();
-            LocalDateTime t2 = p2.getTakenAt() != null ? p2.getTakenAt() : p2.getUploadedAt();
-            if (t1 == null && t2 == null) return 0;
-            if (t1 == null) return 1;
-            if (t2 == null) return -1;
-            return t2.compareTo(t1);
-        });
+        Page<Photo> photoPage = photoRepository.findVisiblePhotosForUserPaged(
+                userId,
+                allowedVisibilities,
+                PageRequest.of(safePage, safeSize)
+        );
 
-        return photos.stream()
-                .map(photo -> toUserPhotoDto(photo, photo.getClusterId(), photo.getLocation()))
-                .collect(Collectors.toList());
+        return PagedResponseDto.from(
+                photoPage,
+                photo -> toUserPhotoDto(photo, photo.getClusterId(), photo.getLocation())
+        );
     }
 
     @Override

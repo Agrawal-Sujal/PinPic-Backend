@@ -55,11 +55,15 @@ public class UserController {
     }
 
     @GetMapping("/{userId}/photos")
-    public ResponseEntity<List<com.sunflower.pinpic.photo.dto.UserPhotoResponseDto>> getUserPhotos(@PathVariable Long userId, Principal principal) {
+    public ResponseEntity<com.sunflower.pinpic.common.dto.PagedResponseDto<com.sunflower.pinpic.photo.dto.UserPhotoResponseDto>> getUserPhotos(
+            @PathVariable Long userId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "24") int size,
+            Principal principal) {
         if (principal == null || principal.getName() == null) {
             return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED).build();
         }
-        return ResponseEntity.ok(userService.getUserPhotos(principal.getName(), userId));
+        return ResponseEntity.ok(userService.getUserPhotos(principal.getName(), userId, page, size));
     }
 
     @GetMapping("/{userId}/clusters")
