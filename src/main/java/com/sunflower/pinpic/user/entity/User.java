@@ -51,4 +51,8 @@ public class User {
     @Column(columnDefinition = "integer default 0", nullable = false)
     @Builder.Default
     private int followingCount = 0;
+
+    @Column(name = "email_verified", columnDefinition = "boolean default false", nullable = false)
+    @Builder.Default
+    private boolean emailVerified = false;
 }
