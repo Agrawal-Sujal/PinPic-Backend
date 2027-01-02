@@ -23,4 +23,5 @@ public interface UserService {
     
     InitiateUploadResponseDto initiateProfilePhotoUpload(String email, String extension);
     com.sunflower.pinpic.user.dto.ProfilePhotoConfirmResponseDto confirmProfilePhotoUpload(String email, String s3Key);
+    void deleteAccount(String email);
 }

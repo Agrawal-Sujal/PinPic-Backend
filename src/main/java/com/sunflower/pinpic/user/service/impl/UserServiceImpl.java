@@ -27,6 +27,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -421,6 +423,70 @@ public class UserServiceImpl implements UserService {
         userRepository.save(user);
 
         return new ProfilePhotoConfirmResponseDto(publicUrl);
+    }
+
+    @Override
+    @Transactional
+    public void deleteAccount(String email) {
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+
+        Long userId = user.getId();
+
+        // Collect S3 URLs to delete after transaction commits
+        String profileUrl = user.getPictureUrl();
+        Set<String> photoUrls = new HashSet<>();
+        for (Photo photo : photoRepository.findByUserId(userId)) {
+            if (photo.getPhotoUrl() != null && !photo.getPhotoUrl().isBlank()) {
+                photoUrls.add(photo.getPhotoUrl());
+            }
+            if (photo.getPreviewUrl() != null && !photo.getPreviewUrl().isBlank()) {
+                photoUrls.add(photo.getPreviewUrl());
+            }
+            if (photo.getThumbnailUrl() != null && !photo.getThumbnailUrl().isBlank()) {
+                photoUrls.add(photo.getThumbnailUrl());
+            }
+        }
+
+        // Update cached follower/following counts on other users before cascade delete removes follower rows
+        List<Follower> outgoingFollows = followerRepository.findAllByFollowerId(userId);
+        for (Follower follow : outgoingFollows) {
+            if (follow.getFollowingId() != null && !follow.getFollowingId().equals(userId)) {
+                userRepository.decrementFollowerCount(follow.getFollowingId());
+            }
+        }
+
+        List<Follower> incomingFollows = followerRepository.findAllByFollowingId(userId);
+        for (Follower follow : incomingFollows) {
+            if (follow.getFollowerId() != null && !follow.getFollowerId().equals(userId)) {
+                userRepository.decrementFollowingCount(follow.getFollowerId());
+            }
+        }
+
+        // Delete user; DB ON DELETE CASCADE removes followers, devices, clusters, photos, and auth_tokens
+        userRepository.delete(user);
+        userRepository.flush();
+
+        // Best-effort S3 cleanup after commit so a rollback never deletes live media
+        Runnable s3Cleanup = () -> {
+            if (profileUrl != null && !profileUrl.isBlank()) {
+                s3Service.deleteProfileObjectByUrl(profileUrl);
+            }
+            for (String photoUrl : photoUrls) {
+                s3Service.deletePhotoObjectByUrl(photoUrl);
+            }
+        };
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    s3Cleanup.run();
+                }
+            });
+        } else {
+            s3Cleanup.run();
+        }
     }
 
     private String blankToNull(String value) {

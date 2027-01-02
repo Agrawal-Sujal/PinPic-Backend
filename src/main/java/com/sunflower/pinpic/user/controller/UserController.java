@@ -97,4 +97,10 @@ public class UserController {
         String email = principal != null ? principal.getName() : null;
         return ResponseEntity.ok(userService.getFollowings(email, userId));
     }
+
+    @DeleteMapping("/account")
+    public ResponseEntity<Void> deleteAccount(Principal principal) {
+        userService.deleteAccount(principal.getName());
+        return ResponseEntity.noContent().build();
+    }
 }

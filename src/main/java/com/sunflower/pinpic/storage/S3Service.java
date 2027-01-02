@@ -4,18 +4,23 @@ import com.amazonaws.HttpMethod;
 import com.amazonaws.services.s3.AmazonS3;
 import com.amazonaws.services.s3.model.GeneratePresignedUrlRequest;
 import com.amazonaws.services.s3.model.ObjectMetadata;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import java.util.Map;
 import java.util.HashMap;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.net.URI;
 import java.net.URL;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+@Slf4j
 @Service
 public class S3Service {
 
@@ -97,6 +102,59 @@ public class S3Service {
 
     public boolean doesProfileObjectExist(String objectKey) {
         return s3Client.doesObjectExist(profileBucketName, objectKey);
+    }
+
+    public void deletePhotoObjectByUrl(String url) {
+        deleteObjectByUrl(bucketName, url);
+    }
+
+    public void deleteProfileObjectByUrl(String url) {
+        deleteObjectByUrl(profileBucketName, url);
+    }
+
+    private void deleteObjectByUrl(String bucket, String url) {
+        if (bucket == null || bucket.isBlank() || url == null || url.isBlank()) {
+            return;
+        }
+        String key = extractObjectKeyFromUrl(bucket, url);
+        if (key == null || key.isBlank()) {
+            return;
+        }
+        try {
+            s3Client.deleteObject(bucket, key);
+        } catch (Exception ex) {
+            log.warn("Failed to delete S3 object bucket={} key={}: {}", bucket, key, ex.getMessage());
+        }
+    }
+
+    private String extractObjectKeyFromUrl(String bucket, String rawUrl) {
+        try {
+            URI uri = URI.create(rawUrl.trim());
+            String host = uri.getHost();
+            String path = uri.getPath();
+            if (host == null || path == null || path.isBlank()) {
+                return null;
+            }
+            String decodedPath = URLDecoder.decode(path, StandardCharsets.UTF_8);
+            if (decodedPath.startsWith("/")) {
+                decodedPath = decodedPath.substring(1);
+            }
+            if (decodedPath.contains("..") || containsControlChars(decodedPath)) {
+                return null;
+            }
+            String lowerHost = host.toLowerCase(Locale.ROOT);
+            String lowerBucket = bucket.toLowerCase(Locale.ROOT);
+            if (lowerHost.startsWith(lowerBucket + ".")) {
+                return decodedPath;
+            }
+            if (decodedPath.startsWith(bucket + "/")) {
+                return decodedPath.substring(bucket.length() + 1);
+            }
+            return null;
+        } catch (Exception ex) {
+            log.warn("Could not parse S3 URL for cleanup: {}", ex.getMessage());
+            return null;
+        }
     }
 
     public static String extractAllowedImageExtension(String rawNameOrExtension) {
